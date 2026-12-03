@@ -1,0 +1,44 @@
+# NCAA 2014-nx (NCAA Football 14, title 454109B6) - ReXGlue codegen configuration.
+# The project keeps the base's internal name "renut" (generated/renut_*.h, the renut / renut_recomp targets,
+# out/renut_image.bin) so the base's CMake, post-codegen passes and renderer glue work unchanged.
+
+includes = [
+"config/renut_funcs.toml",
+"config/renut_hooks.toml",
+"overrides.toml",
+]
+
+# The base's codegen keys that need no per-game audit (they change how the C++ is written, not what the guest sees;
+# banjo-nx's renut_config.toml carries the reasoning and the console measurements for each).
+cr_as_local = true
+ctr_as_local = true
+xer_as_local = true
+reserved_as_local = true
+skip_msr = true
+dform_disp_split = true
+fctiwz_inline = true
+fcti_inline = true
+dcbt_prefetch = true
+rotate_word_shifts = true
+fp_compares_modeless = true
+fp_mode_lookahead = true
+fp_mode_lookahead_past_branch = true
+fp_copy_pairs = true
+fp_copy_forwarding = true
+div_inline = true
+fp_moves_modeless = true
+
+# The register "diet" keys (non_volatile_as_local, elide_lr_stores, non_argument_as_local) are OFF until this game's
+# audits (tools/read_before_write.py, tools/non_argument_audit.py).
+
+# setjmp / longjmp by shape (2026-12-03, as Katamari's): setjmp 0x839D95C0 checks a hook word (0x83F57E50; `bnectr`),
+# then saves f14-f31 and r13-r31 into the buffer at r3 (`stfd f14,0(r3)` ... `std r13,152(r3)`), 28 callers; longjmp
+# 0x839D9190 (`mr r7,r3` ... `lfd f14,0(r7)`), 122 callers (the image libraries' error exits).
+setjmp_address = 0x839D95C0
+longjmp_address = 0x839D9190
+
+project_name = "renut"
+file_path = "assets/default.xex"
+out_directory_path = "generated"
+
+[functions]
