@@ -130,6 +130,46 @@ offsets (`renut_engine/gpu`), and older base sources (hot-copy and native-render
   device)`; it calls `0x82449E48` (stored as the thread id), `0x824A1DC8`, `0x824A2588` and `0x824A3038(device,
   parameters)`.
 
+### Hooks placed (2026-12-03): 314, 42 unhooked
+
+- **Pairing with Pac-Man:** pacman-nx's `2632cc76` hook files (downloaded to `E:\xbox360\NCAA14\ref\pacman-nx` with the
+  user's approval) and a code generation of the user's PAC-MAN CE DX (`ref\pacman_port`). `tools/d3d_pair.py` (from
+  pacman-nx's `d3d_propagate.py`, GPL-3.0) pairs 5329 functions by shape and call sites. The Pac route carried 284
+  hooks; of those the state tables also place, 222 agree and none disagree.
+- **Routes, in order** (`tools/renut_hook_map_ncaa.py`): hand list with its evidence (`renut_hook_map_ncaa.txt`, 30),
+  state tables (222), Pac pairs (62), unhooked in Katamari (9), no place (33). `tools/renut_hook_remap_ncaa.py` wrote
+  them into `d3d/hooks`; every one is at a function start (`hook_collisions.py --only-starts`).
+- **LTCG argument check** (`tools/arg_regs_pac.py`, argument registers read, against Pac-Man): 305 the same, 3 differ.
+  `SetPWLGamma` takes the ramp in r4 (the flagless hook form now); `UnlockResource` ignores r5; `BlockOnFence` has
+  `no_kick` in r6, which the hook does not read. Six have no Pac-Man function and read the standard registers.
+- **Lock forms:** `LockResource`, `LockSurface` and `Lock2DSurface` have no flags argument here (the unused-argument
+  hook forms); `Lock3DSurface` keeps the base form.
+- **Linked out by the game:** `Present` (a game method calls `Swap`), `AddRef`, tessellated draws, `LineTexture_LockRect`,
+  `SetTexture_Inline`, `InsertCallback`, `Acquire`/`ReleaseThreadOwnership`, `BeginRingManual`.
+- **Device layout:** pacman-nx's TU3 layout. `tools/renut_device_offsets_ncaa.py` composes its two zone tables from
+  the base's N&B notes; every named constant of `d3d.h` / `d3d_native.h` comes out equal to pacman-nx's value (149
+  lines, 0 disagreements). The offsets without a note were moved by hand from this game's code.
+- **Data addresses:** render / sampler state tables `0x83E46C20` / `0x83E470E0`, format table `0x82003170`, device init
+  qword `0x83E472F0`, `VdGlobalDevice` import slot `0x820008FC`, device caps `0x82003A98`, full viewport `0x820015D0`,
+  no-large-pages flag `0x83EE0AB0`, Hi-Z owner `0x83F668AC`; `GetCurrentThreadId` `0x82449E48`, `XMemFree`
+  `0x82493620`.
+
+### Shaders (2026-12-03)
+
+- The executable image holds no shader container. `tools/ncaa_shader_extract.py` finds **601** (222 vertex, 379
+  pixel) in the game files: EA `BGFA1.05` archives (`qkl_*.AST`), nearly all in zlib streams, some nested
+  (`qkl_boot.AST` 592, `qkl_misc.AST` 14, overlapping). The other archives showed none, which does not prove they hold
+  none under another compression: Renut's `shader_capture` after play is the check.
+
+### Another recomp of this executable
+
+- [LegendaryDoors/NCAAFootball14Recomp](https://github.com/LegendaryDoors/NCAAFootball14Recomp) (BSD-3-Clause, PC,
+  emulated GPU, its own ReXGlue fork), read on the web only, nothing taken yet. Its `default.xex` SHA-1
+  (`f2d268ae652c92bb5650a7d9c2d227f325a409c7`) is ours.
+- It carries a **game fix** to keep in mind: a mascot game can reach pregame before a queued in-game service request
+  is drained; it defers the loading transition while draining (`0x82836FD0` start, `0x82837750` drain, `0x824F9EA8`
+  transition). Also generated function lists that could be compared with ours.
+
 ## PC toolchain (this machine)
 
 `tools/pc_env.bat` expected VS 18 Build Tools, `C:\Python314` and MSYS2 clang64. Here: VS 2026 Build Tools installed

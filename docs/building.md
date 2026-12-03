@@ -50,12 +50,11 @@ exists at configure time. `tools/build_pc.bat` generates first when `generated/r
 ## 3. The shaders
 
 ```bash
-python tools/renut_shader_dump.py --image out/renut_image.bin --out out/renut_shader_dump
-python tools/katamari_files.py --image out/renut_image.bin --game <game folder> --shaders out/katamari_file_shaders --known out/renut_shader_dump
+python tools/ncaa_shader_extract.py --assets <game folder> --out out/renut_shader_dump
 ```
 
-The first takes the 111 containers stored in `default.xex`, the second finds the 84 in the models of `d02.dat`-`d05.dat`
-(copy them into `out/renut_shader_dump`). Then:
+NCAA Football 14 keeps no shader container in the executable: they are in the zlib streams of the `qkl_*.AST`
+archives (601 containers, 222 vertex and 379 pixel; under 2 minutes). Run it before the first Renut build. Then:
 
 ```bat
 powershell -File tools\switch_shaders.ps1
