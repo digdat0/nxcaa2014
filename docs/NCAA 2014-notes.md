@@ -118,8 +118,13 @@ offsets (`renut_engine/gpu`), and older base sources (hot-copy and native-render
   `0x8246EF78` (render 10, ZEnable), `0x8246FA70` (11, ZFunc) and `0x8246EBC0` (14, CullMode) do what Renut's native
   `RsZEnable` / `RsZFunc` / `RsCullMode` do. `tools/renut_hook_map_ncaa.py` places **222 of the 356 hook lines** from
   them; `out/renut_map/unplaced.txt` lists the other 134 (about 40 of them unhooked in Katamari too).
-- **Device layout:** the offsets met so far are pacman-nx's: `DepthControl` 0x2934 and `ModeControl` 0x2948 (as
-  Katamari's), depth stencil 0x3220 (Katamari 0x30A0). To be checked field by field before anything is moved.
+- **Device layout:** the offsets met so far are pacman-nx's TU3 ones: `DepthControl` 0x2934 and `ModeControl` 0x2948
+  (as Katamari's), depth stencil 0x3220 (Katamari 0x30A0). The device init `0x82496098` clears 24,704 bytes (0x6080,
+  128-byte aligned) and stores the creation thread id at 11016, the title-process flag at 11020 and the behaviour
+  flags at 24392: all as pacman-nx's `d3d.h`. To be checked field by field before anything is moved.
+- **Device init's shape** (LTCG): `0x82496098(r4 device type, r6 behaviour flags, r7 present parameters, r8 out
+  device)`; it calls `0x82449E48` (stored as the thread id), `0x824A1DC8`, `0x824A2588` and `0x824A3038(device,
+  parameters)`.
 
 ## PC toolchain (this machine)
 
