@@ -35,6 +35,8 @@ NAME = re.compile(r'//\s*(\w+)')
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--leads', default=os.path.join(MAP, 'sig_*.txt'))
+    ap.add_argument('--pac-hooks', default=os.path.join(ROOT, '..', 'ref', 'pacman-nx', 'app', 'src', 'renut_engine',
+                                                       'gpu', 'd3d', 'hooks'))
     a = ap.parse_args()
     img = open(IMAGE, 'rb').read()
 
@@ -54,8 +56,20 @@ def main():
             if line.strip() and not line.startswith('#'):
                 kat, target, why = line.split(None, 2)
                 hand[kat] = (None if target == '-' else target, why.strip())
+    # PAC: pacman-nx's hooks (its commit 2632cc76, PAC-MAN CE DX base) carried over by tools/d3d_pair.py's pairs.
+    pac = {}
+    pairs_path = os.path.join(MAP, 'pac_pairs.json')
+    if os.path.exists(pairs_path) and os.path.isdir(a.pac_hooks):
+        pairs = json.load(open(pairs_path))
+        for fn in glob.glob(os.path.join(a.pac_hooks, '*.cpp')):
+            for line in open(fn, encoding='utf-8', errors='replace'):
+                m = re.match(r'^\s*BANJO_RENUT_HOOK(?:_RAW)?(?:_SHARED)?\(\s*sub_([0-9A-F]{8}).*Katamari sub_([0-9A-F]{8})',
+                             line)
+                if m and m.group(1) in pairs:
+                    pac[m.group(2)] = (pairs[m.group(1)]['target'], m.group(1), pairs[m.group(1)]['how'])
     hm, unplaced, used = {}, [], {}
-    counts = {'TABLE': 0, 'HAND': 0, 'off': 0, 'unplaced': 0}
+    counts = {'TABLE': 0, 'HAND': 0, 'PAC': 0, 'off': 0, 'unplaced': 0}
+    disagree = []
     for name in sorted(os.listdir(HOOKS)):
         if not name.endswith('.cpp'):
             continue
@@ -74,6 +88,13 @@ def main():
                 at, n = (RENDER, RENDER_N) if table == 'Render' else (SAMPLER, SAMPLER_N)
                 assert index < n
                 target, routes = f'{word(at + 12 * index + (4 if kind == "Set" else 0)):08X}', ['TABLE']
+            if kat in pac:
+                if not target:
+                    target, routes = pac[kat][0], ['PAC']
+                elif target == pac[kat][0]:
+                    routes.append('PAC')
+                else:
+                    disagree.append(f'{kat} {label}: table {target}, Pac-Man {pac[kat]}')
             if kat in hand:
                 target, why = hand[kat]
                 routes = ['HAND' if target else 'off']
@@ -95,6 +116,14 @@ def main():
     json.dump(hm, open(os.path.join(MAP, 'hook_map.json'), 'w'), indent=1)
     open(os.path.join(MAP, 'unplaced.txt'), 'w').write('\n'.join(unplaced) + '\n')
     print(len(hm), 'hook lines:', counts)
+    agree = sum(1 for v in hm.values() if v['routes'] == ['TABLE', 'PAC'])
+    print(f'Pac-Man route: {len(pac)} hooks carried, {agree} agree with the tables, {len(disagree)} disagree')
+    for d in disagree:
+        print('  ', d)
+    for k, v in hm.items():
+        if v['routes'] == ['PAC']:
+            kat = k.split(':')[2]
+            print(f'  PAC {kat} {v["name"]} -> {v["target"]} (Pac-Man {pac[kat][1]}, {pac[kat][2]})')
 
 
 if __name__ == '__main__':

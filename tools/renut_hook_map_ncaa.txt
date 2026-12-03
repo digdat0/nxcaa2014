@@ -1,0 +1,48 @@
+# NCAA 2014-nx (2026-12-03): Renut's hooks placed by reading NCAA Football 14's code (XDK 2.0.21250, D3D9LTCG), read by
+# tools/renut_hook_map_ncaa.py before the other routes. One line per hook: the address on the hook line (Beautiful
+# Katamari's), this game's address or - (leave unhooked), the evidence. "shape" figures are the similarity of the
+# function to PAC-MAN CE DX's (tools/d3d_pair.py's pairs as anchors).
+#
+# Device
+824D0598 82496098 Direct3D_CreateDevice: clears the 0x6080-byte device; r4 device type, r6 behaviour flags, r7 parameters, r8 out, the public form
+824ED278 824A1DC8 D3D_XenonGpu_Initialize: called by the device init; shape 0.76 against Pac-Man's
+824E11A0 824A2588 D3D_InitializeApiState: called by the device init; shape 0.67, shares 4 of 6 paired callees
+824E1408 824A27F8 D3D_InitializePresentationParameters: shape 0.62, all 5 paired callees; calls CreateTexture (824A0C90)
+824E1B50 824A3320 D3D_CDevice_Uninitialize: all 6 paired callees and the paired caller
+824E05E8 824A19D0 D3DDevice_SetRingBufferParameters: shape 0.67, all 6 paired callees
+824E8E90 8244D7F0 D3DDevice_Swap: shape 0.60, 11 of 12 paired callees
+824E89E8 82443548 D3D_SynchronizeToPresentationInterval: shape 0.84, all 4 paired callees
+824DE218 82497C80 D3DDevice_SetGammaRamp: shape 0.76, all paired callees (its twin 82497D68 fits PWL better)
+824DE2F8 82497D68 D3DDevice_SetPWLGamma: shape 0.73, all paired callees
+824E9428 - D3DDevice_Present: no function calls Swap but a game class method (8244BD98, device at this+12) and the swap callback: not linked
+824D01C8 - D3DDevice_AddRef: no `lwz r11,60(r3); +1; stw r11,60(r3)` function in the library: not linked
+# Draws, clears, tiling
+824D9D08 8246A868 D3DDevice_DrawVertices: shape 0.90, all 8 paired callees
+824DA0F0 82469D98 D3DDevice_DrawIndexedVertices: shape 0.79 against Pac-Man's DrawVertices, all 8 paired callees, beside it
+824DA9C0 - D3DDevice_DrawIndexedTessellatedVertices: not identified yet
+824F12B8 8246FE30 D3DDevice_Resolve: shape 0.85, all 13 paired callees; the game calls the wrapper 8245F828, which forwards to it
+824EFBC8 824B1FB0 D3DDevice_BeginTiling (raw): stores r5 at TileCount (13124); r4 flags, r6 rects, r7 colour, f1 Z, r9 stencil, as Katamari's
+824F0150 824B2328 D3DDevice_EndTiling (raw): reads TileCount and calls Resolve; r4-r7, f1, r9, r10 as Katamari's
+# Resources
+824D23F8 824A0DB0 D3DDevice_CreateSurface: shape 0.79, all paired callees
+824DB448 82497E38 D3D_UnlockResource: shape 0.85
+824DB7B0 82498208 D3DVertexBuffer_Unlock: word for word Pac-Man's (and the XDK signature lead)
+824D0700 824A0F60 D3DSurface_UnlockRect: `lwz r3,24(r3)` then UnlockResource on the parent (twin 824A1018, the same code)
+824D06E8 824A0C78 D3DArrayTexture_UnlockRect: UnlockResource on the texture (five identical thunks)
+824DB8B8 82498340 D3DConstantBuffer_Unlock: `lwz r4,24(r3); li r5,0; b UnlockResource` (and the signature lead)
+824DB7C0 82498248 D3DDevice_CreateIndexBuffer: beside CreateVertexBuffer, same 32-byte allocation, format from r5
+824DB870 824982F8 D3DIndexBuffer_Lock: calls LockResource with r5 = 12 (the vertex buffer's lock passes 10)
+824D2148 - D3DLineTexture_LockRect: not identified
+# State
+824D4B48 82467C80 D3DDevice_SetVertexDeclaration: `stw r4,12240(r3)` (0x2FD0)
+824DE730 82471550 D3DDevice_SetViewport: shape 0.94
+824DE4B8 824712F0 D3D_SetViewport: shape 0.73, all paired callees
+824D0488 82496330 D3DDevice_UnsetAll: shape 0.82, all 8 paired callees
+824DE3C0 8248D128 D3D_ResetAllState: shape 0.72
+824D4470 824592D8 D3DDevice_SetVertexShaderConstantB: writes the bools at device 10112 (0x480 + 0x2300)
+824D44D0 82466170 D3DDevice_SetPixelShaderConstantB: its twin, the pixel bools
+824A3D40 - D3DDevice_SetTexture_Inline: not identified
+824E0590 - D3DDevice_InsertCallback: not identified
+824D0430 - D3DDevice_AcquireThreadOwnership: not identified
+824D0470 - D3DDevice_ReleaseThreadOwnership: not identified
+8255A200 - D3D_CDevice_BeginRingManual: not identified
