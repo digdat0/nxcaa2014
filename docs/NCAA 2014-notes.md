@@ -74,6 +74,37 @@ offsets (`renut_engine/gpu`), and older base sources (hot-copy and native-render
   longjmp `0x839D9190` (`mr r7,r3` ... `lfd f14,0(r7)`; 122 callers), the same shapes as Katamari's.
 - lldb 23.1.5 `--batch ... detach` on Windows ended the generator it attached to: do not sample a run you need.
 
+## PC bring-up (renderer OFF, the SDK's emulated GPU, 2026-12-03)
+
+- `tools/build_pc.bat` builds with Renut's renderer off unless `RENUT=ON`. Renderer off did not link: `game_keys.cpp`
+  and the profiler call `banjo::display_sync` and `renut::frame_stats`, which come with the renderer's file list.
+  `app/src/renut_off_stubs.cpp` (added only when `BANJO_RENUT_RENDERER` is off) supplies empty ones.
+- `BANJO_POST_CODEGEN=off` (new, `tools/post_codegen.py`): leaves the generator's own output, for bring-up builds
+  (a codegen change then rebuilds in minutes, not an hour or more). `app/generated` holds this raw codegen now.
+  **Never for a measured or shipped build: run `tools/post_codegen.py` in full first.**
+- First boot stopped on "Call to invalid or unregistered function at guest address 0x83C4F538": a switch on r4 whose
+  jump table at `0x83C4F55C` `built_ptr_scan.py` had reported as a function. `app/overrides.toml` now declares
+  `0x83C4F538` (pointer at `0x823663D4`) and, found by the same table scan, the adjustor thunk `0x8365E550` (pointer
+  at `0x82273530`); the table's address is no longer declared. (`built_ptr_scan.py` should leave jump tables out:
+  for hand-off.)
+- Runs: `tools/run_pc.ps1 ... -Extra "--gpu_plugin=xenos --input_script=..."`. It moved captures left by an earlier,
+  interrupted run into the new run's folder (it read `$p.StartTime` after stopping the process); fixed.
+- **Reached an exhibition game** (240 s run, no crash): legal screen, title, favourite team, main menu, Play Now,
+  Exhibition, team select, game setup, loading, pregame, coin toss, kickoff, play calling and live plays (a sack,
+  2nd & 15 at 4:44 in the 1st). Also the Nike skills trainer's 3D scene (150 s run). Audio plays (SDL frames, XMA).
+  Script that reaches the game from a profile that already has a favourite team:
+  `30:START,50:A,63:RIGHT,67:A,80:A,90:A,100:A,110:A,120:A,130:START,140:A,...,230:A` (every 10 s).
+- Picture faults seen on the emulated GPU (not investigated; this path does not ship, compare with Renut): letters
+  missing in the team names on team select (in two other runs also in menu labels), the field drawn black in play,
+  and a blank white panel on the skills trainer's first screen.
+- Log, not fatal: the `cache:` drive is not mounted (`cache:\`, `xml`, `tempxml`, `highlight`, `video`, `mcache`;
+  the SDK leaves it so on purpose; watch it if a mode needs it); files the game probes that the disc does not have
+  (`d:\data\common\debugmanager.ini`, `d:\albama_both_clusterplayer_big.ast` and similar,
+  `d:\pchat\dynamicbanks_hdr.ast`); stubs `EtxProducerRegister`, `XamBackgroundDownloadGetMode`,
+  `XFileFsDeviceInformation`, `IoDismountVolumeByFileHandle`.
+- This PC (GTX 660 Ti) restarted without a bug check during one such run at about 95 s. Its event log shows the same
+  unclean restart (event 41) every few days over the past weeks, and the repeat run completed.
+
 ## PC toolchain (this machine)
 
 `tools/pc_env.bat` expected VS 18 Build Tools, `C:\Python314` and MSYS2 clang64. Here: VS 2026 Build Tools installed

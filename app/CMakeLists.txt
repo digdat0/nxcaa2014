@@ -322,6 +322,10 @@ endif()
 option(BANJO_RENUT_RENDERER "Build Renut's native renderer in (banjo_renderer = renut)" ON)
 if(BANJO_RENUT_RENDERER)
     include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/banjo_renut_gpu.cmake")
+else()
+    # What game_keys.cpp and the profiler call from the renderer's file list (banjo_renut_gpu.cmake).
+    target_sources(renut PRIVATE src/renut_off_stubs.cpp)
+    target_include_directories(renut PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_SOURCE_DIR}/src")
 endif()
 
 # dmc_devil-nx (DMC-12; its docs/dmc_devil-notes.md: "app/CMakeLists.txt omitted renut_NTJobCode from -ffp-contract=off

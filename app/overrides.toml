@@ -1448,7 +1448,8 @@
 "0x83C30090" = { }  # 11 instructions, pointer at 0x823656A4
 "0x83C4F528" = { }  # 2 instructions, pointer at 0x823663D0
 "0x83C4F530" = { }  # 2 instructions, pointer at 0x823663CC
-"0x83C4F55C" = { }  # 22 instructions, built at 0x83C4F54C
+"0x83C4F538" = { }  # a switch on r4 (jump table at 0x83C4F55C, once wrongly declared a function), pointer at 0x823663D4
+"0x8365E550" = { }  # adjustor thunk (addi r3,r3,8; b), pointer at 0x82273530
 "0x83C58BA8" = { }  # 2 instructions, built at 0x83C5BACC (+1 more)
 "0x83C71B48" = { }  # 1 instructions, built at 0x83C5F280 (+1 more)
 "0x83D2A408" = { }  # 20 instructions, pointer at 0x8236EE78

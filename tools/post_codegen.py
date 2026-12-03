@@ -121,6 +121,13 @@ def main():
     if not os.path.isfile(IMAGE):
         sys.exit('post_codegen: out/renut_image.bin is missing (the image dump of the code generator): run the PC '
                  'build through tools\\pc_env.bat, which sets REXGLUE_DUMP_IMAGE, or set it for one codegen run')
+    # NCAA 2014-nx: BANJO_POST_CODEGEN=off leaves the generator's own output (volatile guest accesses, no steps), for
+    # PC bring-up builds, where each new function would otherwise cost the full sequence (about 50 minutes here). Never
+    # for a measured or shipped build.
+    if os.environ.get('BANJO_POST_CODEGEN') == 'off' and not scratch:
+        keep_unchanged_times(gen)
+        print('post_codegen: SKIPPED (BANJO_POST_CODEGEN=off): a bring-up build of the unoptimised codegen')
+        return
     xex = os.path.join(APP, 'assets', 'default.xex')
     # banjo-nx (2026-10-29): and the title update's patch next to it (the image is the patched one).
     xexp = xex + 'p'
