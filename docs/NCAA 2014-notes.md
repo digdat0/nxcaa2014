@@ -112,6 +112,10 @@ offsets (`renut_engine/gpu`), and older base sources (hot-copy and native-render
   and the offset zones in its `tools/renut_device_offsets_pacman.py` and `..._tu3.py`. Its hook addresses do not
   carry over, and no sibling game tree or image is on this PC to pair functions against. Its Direct3D is not known to
   be LTCG; this game's is.
+- **The user's PAC-MAN CE DX package** (2026-12-03, `E:\xbox360\pacman`, read only), extracted outside the repo to
+  `E:\xbox360\NCAA14\ref\pacman_dx` with `tools/stfs_extract.py`: title 58410A8C, v0.0.0.2, XDK **2.0.11164**, no
+  title update (so not the 2.0.21250 build). pacman-nx's commit `2632cc76` (1.0.0) is the port of this executable,
+  and its hook files also remain readable on `main` as `(base sub_X)` comments.
 - **XDK signature tables** (`tools/xdk_sigmatch.py find`, the 2.0.5632 and 2.0.6534 tables): no unique place; 119 and
   131 leads, nearly all state functions the tables below place anyway.
 - **State tables:** render `0x83E46C20` x101, sampler `0x83E470E0` x20, index for index as Katamari's. Checked:
