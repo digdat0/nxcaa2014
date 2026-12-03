@@ -105,6 +105,22 @@ offsets (`renut_engine/gpu`), and older base sources (hot-copy and native-render
 - This PC (GTX 660 Ti) restarted without a bug check during one such run at about 95 s. Its event log shows the same
   unclean restart (event 41) every few days over the past weeks, and the repeat run completed.
 
+## Renut's Direct3D at this game's addresses (started 2026-12-03)
+
+- **Reference port at the same XDK:** [pacman-nx](https://github.com/ChanseyIsTheBest/pacman-nx) (GPL-3.0) on its
+  Title Update 3 is XDK 2.0.21250, with Renut on deko3d. Read on the web: its device layout (`d3d.h`, `d3d_native.h`)
+  and the offset zones in its `tools/renut_device_offsets_pacman.py` and `..._tu3.py`. Its hook addresses do not
+  carry over, and no sibling game tree or image is on this PC to pair functions against. Its Direct3D is not known to
+  be LTCG; this game's is.
+- **XDK signature tables** (`tools/xdk_sigmatch.py find`, the 2.0.5632 and 2.0.6534 tables): no unique place; 119 and
+  131 leads, nearly all state functions the tables below place anyway.
+- **State tables:** render `0x83E46C20` x101, sampler `0x83E470E0` x20, index for index as Katamari's. Checked:
+  `0x8246EF78` (render 10, ZEnable), `0x8246FA70` (11, ZFunc) and `0x8246EBC0` (14, CullMode) do what Renut's native
+  `RsZEnable` / `RsZFunc` / `RsCullMode` do. `tools/renut_hook_map_ncaa.py` places **222 of the 356 hook lines** from
+  them; `out/renut_map/unplaced.txt` lists the other 134 (about 40 of them unhooked in Katamari too).
+- **Device layout:** the offsets met so far are pacman-nx's: `DepthControl` 0x2934 and `ModeControl` 0x2948 (as
+  Katamari's), depth stencil 0x3220 (Katamari 0x30A0). To be checked field by field before anything is moved.
+
 ## PC toolchain (this machine)
 
 `tools/pc_env.bat` expected VS 18 Build Tools, `C:\Python314` and MSYS2 clang64. Here: VS 2026 Build Tools installed
