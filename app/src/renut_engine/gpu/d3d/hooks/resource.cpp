@@ -58,7 +58,7 @@ using namespace renut::gpu;
 // memory of resources N&B's code allocated itself.
 // katamari-nx: Beautiful Katamari's XMemFree is sub_824CAB98 (the hardware-device init frees with
 // `lis r4,0xB1800000; li r3,0; bl` to it where N&B's calls sub_822089F0).
-REX_IMPORT(__imp__sub_824CAB98, GameXMemFree, void(u32, u32));
+REX_IMPORT(__imp__sub_82493620, GameXMemFree, void(u32, u32));  // (ncaa: sub_824CAB98->sub_82493620)
 // The kernel's physical memory, as XPhysicalAlloc / XPhysicalFree use it.
 REX_IMPORT(__imp__MmAllocatePhysicalMemoryEx, MmAllocatePhysicalMemoryEx,
            u32(u32, u32, u32, u32, u32, u32));
@@ -159,7 +159,7 @@ void FreeHeader(u32 va) {
 // Resource data: XMemAlloc's physical path for its attributes (0x822346A8:
 // the alignment from bits 24-27, the protection from bits 28-29), then
 // XPhysicalAlloc (0x826F1FB8), which asks the kernel. 0 on failure.
-constexpr u32 kGameNoLargePagesVa = 0x8315DFE0;  // XPhysicalAlloc drops MEM_LARGE_PAGES while set (katamari-nx: 0x82DA3778->0x8315DFE0)
+constexpr u32 kGameNoLargePagesVa = 0x83EE0AB0;  // XPhysicalAlloc drops MEM_LARGE_PAGES while set (katamari-nx: 0x82DA3778->0x8315DFE0) (ncaa: 0x8315DFE0->0x83EE0AB0)
 
 u32 AllocPhysical(u32 size, u32 attributes) {
   static constexpr u32 kAlignment[16] = {4,    4,    4,     8,     16,    32,     64,     128,
@@ -188,7 +188,7 @@ void FreePhysical(u32 va) {
 
 // The GPU format table (word_82005200): per D3D format low 6 bits, bits per
 // pixel in the low byte, flags in the high one.
-constexpr u32 kFormatTable = 0x820FA9D0;  // katamari-nx: 0x82005200->0x820FA9D0
+constexpr u32 kFormatTable = 0x82003170;  // katamari-nx: 0x82005200->0x820FA9D0 (ncaa: 0x820FA9D0->0x82003170)
 
 u16 FormatTableEntry(u32 format) {
   const auto *table = GuestPtr<const be_u16>(kFormatTable);
@@ -200,7 +200,7 @@ u32 FormatBitsPerPixel(u32 format) {
 }
 
 // The word at 0x82E108A0: set while a depth surface owns the HiZ memory.
-constexpr u32 kHiZOwnerVa = 0x8315E830;  // katamari-nx: 0x82E108A0->0x8315E830
+constexpr u32 kHiZOwnerVa = 0x83F668AC;  // katamari-nx: 0x82E108A0->0x8315E830 (ncaa: 0x8315E830->0x83F668AC)
 
 u32 LoadU32(u32 va) {
   const auto *p = GuestPtr<const be_u32>(va);
@@ -1804,11 +1804,11 @@ BANJO_RENUT_HOOK(sub_82493328, D3DResource_Destroy_hook);  // ncaa: Katamari sub
 BANJO_RENUT_HOOK(sub_82497E38, D3D_UnlockResource_hook);  // ncaa: Katamari sub_824DB448; HAND | D3D_UnlockResource  // katamari-nx: N&B sub_8263D360, D3D_UnlockResource: sig 0.61/0.26
 BANJO_RENUT_HOOK(sub_82498208, D3DVertexBuffer_Unlock_hook);  // ncaa: Katamari sub_824DB7B0; HAND | D3DVertexBuffer_Unlock  // katamari-nx: N&B sub_8263D638, signature 1.00 (next 0.72)
 BANJO_RENUT_HOOK(sub_824A0F60, D3DSurface_UnlockRect_hook);  // ncaa: Katamari sub_824D0700; HAND | D3DSurface_UnlockRect  // katamari-nx: N&B sub_8263ED78, signature 1.00 (next 0.81)
-BANJO_RENUT_HOOK(sub_82449A98, LockResource_hook);  // ncaa: Katamari sub_824DB210; PAC | D3D_LockResource  // katamari-nx: N&B sub_8263D060, D3D_LockResource: VdGlobalDevice record 0x82000750 twice (N&B 0x820007F8); sig 0.65/0.30
+BANJO_RENUT_HOOK(sub_82449A98, LockResource_unused_hook);  // ncaa: Katamari sub_824DB210; PAC | D3D_LockResource  // katamari-nx: N&B sub_8263D060, D3D_LockResource: VdGlobalDevice record 0x82000750 twice (N&B 0x820007F8); sig 0.65/0.30
 BANJO_RENUT_HOOK(sub_82449A48, D3DVertexBuffer_Lock_hook);  // ncaa: Katamari sub_824DB760; PAC | D3DVertexBuffer_Lock  // katamari-nx: N&B sub_8263D5E8, signature 0.94 (next 0.60)
 BANJO_RENUT_HOOK(sub_824982F8, D3DIndexBuffer_Lock_hook);  // ncaa: Katamari sub_824DB870; HAND | D3DIndexBuffer_Lock  // katamari-nx: N&B sub_8263D6F8, signature 0.89 (next 0.64)
-BANJO_RENUT_HOOK(sub_8249FFA8, D3D_LockSurface_hook);  // ncaa: Katamari sub_824D1918; PAC | D3D_LockSurface  // katamari-nx: N&B sub_8263E420, signature 0.92 (next 0.32)
-BANJO_RENUT_HOOK(sub_824A0078, D3D_Lock2DSurface_hook);  // ncaa: Katamari sub_824D19E0; PAC | D3D_Lock2DSurface  // katamari-nx: N&B sub_8263E4E0, signature 0.89 (next 0.73)
+BANJO_RENUT_HOOK(sub_8249FFA8, D3D_LockSurface_unused_hook);  // ncaa: Katamari sub_824D1918; PAC | D3D_LockSurface  // katamari-nx: N&B sub_8263E420, signature 0.92 (next 0.32)
+BANJO_RENUT_HOOK(sub_824A0078, D3D_Lock2DSurface_unused_hook);  // ncaa: Katamari sub_824D19E0; PAC | D3D_Lock2DSurface  // katamari-nx: N&B sub_8263E4E0, signature 0.89 (next 0.73)
 BANJO_RENUT_HOOK(sub_824A0108, D3D_Lock3DSurface_hook);  // ncaa: Katamari sub_824D1A70; PAC | D3D_Lock3DSurface  // katamari-nx: N&B sub_8263E570, signature 0.91 (next 0.73)
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_8263E958, D3DArrayTexture_LockRect_hook);  // ncaa: unhooked, as in Katamari | D3DArrayTexture_LockRect  // katamari-nx: not hooked (D3DArrayTexture_LockRect: a one-instruction thunk, not identifiable by signature)
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_824D2148, D3DLineTexture_LockRect_hook);  // ncaa: unhooked, no place found | D3DLineTexture_LockRect  // katamari-nx: N&B sub_8263EA50, signature 1.00 (next 0.67)
