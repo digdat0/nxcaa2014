@@ -8,6 +8,9 @@ out/
 *.xex
 *.iso
 logs/
+# Microsoft's DXC binaries, fetched per docs/building.md section 2
+app/thirdparty/reblue-XenosRecomp/thirdparty/dxc-bin/bin/
+app/thirdparty/reblue-XenosRecomp/thirdparty/dxc-bin/lib/
 # Build/temp
 *.log
 __pycache__/

@@ -24,6 +24,12 @@ tools\build_pc.bat
 The PC build runs the code generator (`app/renut_manifest.toml`), the post-codegen passes (`tools/post_codegen.py`) and
 Renut's XenosRecomp over `out/renut_shader_dump`. Run it with `tools/run_pc.ps1`.
 
+**DXC.** XenosRecomp links Microsoft's DirectX Shader Compiler, whose binaries are not in the tree (only its headers).
+A release zip from [microsoft/DirectXShaderCompiler](https://github.com/microsoft/DirectXShaderCompiler/releases) holds
+them: its `bin/x64` (`dxc.exe`, `dxcompiler.dll`, `dxil.dll`) and `lib/x64/dxcompiler.lib` go under
+`app/thirdparty/reblue-XenosRecomp/thirdparty/dxc-bin/`. The Windows SDK's `dxc.exe` does not do: it has no SPIR-V
+code generation, which the Vulkan renderer needs. Without them the build stops at "dxcompiler.lib ... missing".
+
 **Code generation again.** The PC build regenerates by itself when the generator (`sdk/out/win-amd64/rexglue.exe`)
 relinks. A change to a post-codegen tool, to a header the generated code includes, or a port that says "take it with a
 code generation" needs it by hand: `powershell -ExecutionPolicy Bypass -File tools/codegen.ps1`, then
