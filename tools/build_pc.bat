@@ -2,13 +2,12 @@
 rem Configure + build the Windows (PC) app against the port SDK (katamari-nx\sdk).
 rem Usage: tools\build_pc.bat [extra cmake --build args]
 rem   BUILD_DIR (env) defaults to app\out\pc; REXSDK_DIR defaults to katamari-nx\sdk.
-rem   RENUT (env) = ON builds Renut's renderer in (BANJO_RENUT_RENDERER); default OFF until its hooks are at
-rem   Beautiful Katamari's addresses (docs/katamari-notes.md). HOOKS (env) = 1 turns those hooks on (KATAMARI_RENUT_HOOKS).
+rem   RENUT (env) = ON builds Renut's renderer in (BANJO_RENUT_RENDERER); default ON.
 call "%~dp0pc_env.bat" || exit /b 1
 set "ROOT=%~dp0.."
 if "%BUILD_DIR%"=="" set "BUILD_DIR=%ROOT%\app\out\pc"
 if "%REXSDK_DIR%"=="" set "REXSDK_DIR=%ROOT%\sdk"
-if "%RENUT%"=="" set "RENUT=OFF"
+if "%RENUT%"=="" set "RENUT=ON"
 rem renut-ultimate (2026-11-20, port 197): a fresh clone has no app\generated: its rexglue.cmake, which the app's
 rem configure includes, is written by code generation (app/.gitignore keeps the folder out of the repository), so the
 rem configure stopped at its include. The generated tree is made first, as docs/building.md section 2 says: the code

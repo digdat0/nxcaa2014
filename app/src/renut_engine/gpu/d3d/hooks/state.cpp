@@ -234,6 +234,29 @@ void D3DDevice_SetPixelShaderConstantI_hook(u32 device, u32 start, mapped_u32 da
   SetShaderConstantsI(device, 0x27E0, start, data, count);
 }
 
+// ncaa: D3D::CDevice's GPU constant load [0x82468FA0](device, stage 0 vertex / 1 pixel, start register, data,
+// register count): a LOAD_ALU_CONSTANT packet that has the GPU read float constants from memory. The engine sets its
+// camera matrices (vertex c156-c159 among them) this way, so they never reached the device's constants, which Renut
+// reads: every stadium draw had a zero matrix and nothing of the 3D scene rasterized. The registers are copied into the
+// device here, at the call (the GPU reads them when it runs the packet), and marked as a set constant is.
+REX_IMPORT(__imp__sub_82468FA0, GameGpuLoadShaderConstants, void(u32, u32, u32, u32, u32));
+
+void GpuLoadShaderConstants_hook(u32 device_va, u32 stage, u32 start, u32 data, u32 count) {
+  FlushDeferredVertices(device_va);  // a Begin*Vertices draw still waiting reads the constants as they were
+  auto *device = GuestPtr<d3d::Device>(device_va);
+  const auto *source = GuestPtr<const u8>(data);
+  if (device && source && stage < 2 && count && start < 256 && count <= 256 - start) {
+    std::memcpy(reinterpret_cast<u8 *>(device) + offsetof(d3d::Device, m_Constants) + 0x300 +
+                    ((stage << 8) + start) * 16,
+                source, count * 16);
+    uint64_t mask = 0;
+    for (u32 group = start >> 2; group <= (start + count - 1) >> 2; ++group)
+      mask |= uint64_t(1) << (63 - group);
+    device->m_Pending[stage] = uint64_t(device->m_Pending[stage]) | mask;
+  }
+  GameGpuLoadShaderConstants(device_va, stage, start, data, count);
+}
+
 // void D3DDevice_EndIndexedVertices(D3DDevice*) [0x8263ED90]: the inline end
 // of BeginIndexedVertices, back to the ring pointer it saved.
 // dmc_devil-nx (527367bb): XDK 21119 ends both Begin*Vertices forms with a called D3DDevice_EndVertices (DmC's
@@ -652,6 +675,7 @@ BANJO_RENUT_UNHOOKED_HOOK(unlinked_82636E40, D3DDevice_GetStreamSource_hook);  /
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_82244B18, D3DDevice_GetViewport_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_GetViewport  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824DC1A0 0.20, next 0.11))
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_826370E8, D3DDevice_SetClipPlane_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_SetClipPlane  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824D5048 0.34, next 0.33))
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_82637138, D3DDevice_SetVertexFetchConstant_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_SetVertexFetchConstant  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824DE100 0.38, next 0.29))
+BANJO_RENUT_HOOK(sub_82468FA0, GpuLoadShaderConstants_hook);  // ncaa: no N&B / Katamari counterpart; see the function
 BANJO_RENUT_HOOK(sub_824592D8, D3DDevice_SetVertexShaderConstantB_hook);  // ncaa: Katamari sub_824D4470; HAND | D3DDevice_SetVertexShaderConstantB  // katamari-nx: N&B sub_821F0B40, signature 0.84 (next 0.77)
 BANJO_RENUT_HOOK(sub_82466170, D3DDevice_SetPixelShaderConstantB_hook);  // ncaa: Katamari sub_824D44D0; HAND | D3DDevice_SetPixelShaderConstantB  // katamari-nx: N&B sub_82237208, signature 0.84 (next 0.77)
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_826374B0, D3DDevice_SetVertexShaderConstantI_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_SetVertexShaderConstantI  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824D4588 0.33, next 0.33))

@@ -11,6 +11,6 @@ $env:RDC_IN = (Resolve-Path $In).Path
 $env:RDC_OUT = (Resolve-Path $Out).Path
 $env:RDC_FIRST = "$First"
 $env:RDC_LAST = "$Last"
-$p = Start-Process -FilePath $q -ArgumentList @("--python", (Join-Path $root "tools\$Script")) -PassThru -WindowStyle Minimized
+$p = Start-Process -FilePath $q -ArgumentList @("--python", ("`"" + (Join-Path $root "tools\$Script") + "`"")) -PassThru -WindowStyle Minimized
 if (-not $p.WaitForExit($TimeoutS * 1000)) { Stop-Process -Id $p.Id -Force; Write-Output "timed out after $TimeoutS s" }
 Get-ChildItem $env:RDC_OUT -Filter *.txt | ForEach-Object { Write-Output "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }

@@ -46,3 +46,10 @@
 824D0430 - D3DDevice_AcquireThreadOwnership: not identified
 824D0470 - D3DDevice_ReleaseThreadOwnership: not identified
 8255A200 - D3D_CDevice_BeginRingManual: not identified
+# Command buffers (unhooked in Katamari; this game records and runs them: its replay of a natively recorded buffer
+# faulted on the first Renut run)
+82640818 824A5B98 D3DDevice_BeginCommandBuffer: sets Common's state to recording and stores the buffer at 13920; writes 0x3BD4..0x3BE4 and 0x3664..0x3678 as the handler does; takes pPersistTags (the _persist_hook form)
+82640DE8 824A6108 D3DDevice_EndCommandBuffer: reads the buffer at 13920 and clears it, calls UnsetAll (82496330), writes the buffer's +120..+144
+821F1A78 82471718 D3DDevice_RunCommandBuffer: r4 the buffer, inherited tags applied, then its segments as INDIRECT_BUFFER packets
+# GPU constant load (no Katamari counterpart): 82468FA0 D3D::CDevice's LOAD_ALU_CONSTANT writer (device, stage, start,
+# data, registers), hooked in hooks/state.cpp (GpuLoadShaderConstants_hook): the engine's camera matrices arrive this way.

@@ -875,6 +875,24 @@ u32 D3DDevice_BeginCommandBuffer_hook(u32 device_va, u32 command_buffer, u32 fla
   return 0;
 }
 
+// ncaa: this XDK's (2.0.21250) BeginCommandBuffer [0x824A5B98] still takes
+// pPersistTags (r7) before the rects (r8) and TileCount (r9). The buffer's tag
+// copy (0x40) is the persist tags when given, the inherit tags otherwise (this
+// game's one caller passes none).
+[[maybe_unused]] u32 D3DDevice_BeginCommandBuffer_persist_hook(u32 device_va, u32 command_buffer, u32 flags,
+                                                              u32 inherit_tags, u32 persist_tags,
+                                                              u32 tiling_rects, u32 tile_count) {
+  const u32 result = D3DDevice_BeginCommandBuffer_hook(device_va, command_buffer, flags, inherit_tags,
+                                                       tiling_rects, tile_count);
+  auto *buffer = GuestPtr<u8>(command_buffer);
+  if (const auto *persist = GuestPtr<const be_u64>(persist_tags); persist && buffer) {
+    auto *own_copy = reinterpret_cast<be_u64 *>(buffer + kBufferSetTags);
+    for (u32 i = 0; i < 5; ++i)
+      own_copy[i] = u64(persist[i]);
+  }
+  return result;
+}
+
 // HRESULT D3DDevice_EndCommandBuffer(D3DDevice*) [0x82640DE8]
 // The state left dirty would be written into the buffer (Flags bit 5 at
 // Begin); then everything is unbound, and the device is pointed at its side
@@ -1410,9 +1428,9 @@ BANJO_RENUT_HOOK(sub_8246F630, RingBufferDeviceAllocate_hook);  // ncaa: Katamar
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_821FC318, AllocateInlineData_hook);  // ncaa: unhooked, as in Katamari | D3D_CDevice_AllocateInlineData  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824DFF98 0.38, next 0.31))
 BANJO_RENUT_HOOK(sub_824A19D0, D3DDevice_SetRingBufferParameters_hook);  // ncaa: Katamari sub_824E05E8; HAND | D3DDevice_SetRingBufferParameters  // katamari-nx: N&B sub_82640090, D3DDevice_SetRingBufferParameters: the VdInitializeRingBuffer caller; sig 0.70/0.21
 BANJO_RENUT_HOOK(sub_8244D7F0, D3DDevice_Swap_hook);  // ncaa: Katamari sub_824E8E90; HAND | D3DDevice_Swap  // katamari-nx: N&B sub_822554F8, D3DDevice_Swap: the only VdSwap caller; sig 0.53/0.26
-BANJO_RENUT_UNHOOKED_HOOK_SHARED(unlinked_82640818, D3DDevice_BeginCommandBuffer_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_BeginCommandBuffer  // katamari-nx: not hooked (D3DDevice_BeginCommandBuffer: no clear counterpart (sig 0.27); census first)
-BANJO_RENUT_UNHOOKED_HOOK(unlinked_82640DE8, D3DDevice_EndCommandBuffer_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_EndCommandBuffer  // katamari-nx: not hooked (D3DDevice_EndCommandBuffer: no clear counterpart (sig 0.49/0.48))
-BANJO_RENUT_UNHOOKED_HOOK_SHARED(unlinked_821F1A78, D3DDevice_RunCommandBuffer_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_RunCommandBuffer  // katamari-nx: not hooked (D3DDevice_RunCommandBuffer: no clear counterpart (sig 0.50/0.48))
+BANJO_RENUT_HOOK(sub_824A5B98, D3DDevice_BeginCommandBuffer_persist_hook);  // ncaa: Katamari sub_82640818; HAND | D3DDevice_BeginCommandBuffer  // ncaa: the same writes to the device and the buffer as the handler; keeps pPersistTags in r7
+BANJO_RENUT_HOOK(sub_824A6108, D3DDevice_EndCommandBuffer_hook);  // ncaa: Katamari sub_82640DE8; HAND | D3DDevice_EndCommandBuffer  // ncaa: calls UnsetAll, writes the buffer's end at +136..+144
+BANJO_RENUT_HOOK(sub_82471718, D3DDevice_RunCommandBuffer_hook);  // ncaa: Katamari sub_821F1A78; HAND | D3DDevice_RunCommandBuffer  // ncaa: writes the buffer's segments as indirect packets
 BANJO_RENUT_HOOK(sub_82449E58, BlockOnFence_hook);  // ncaa: Katamari sub_824DFC48; PAC | D3D_CDevice_BlockOnFence  // katamari-nx: N&B sub_8225D370, D3D_CDevice_BlockOnFence: sig 0.55/0.32
 BANJO_RENUT_HOOK(sub_82495D48, CBlocker_Check_hook);  // ncaa: Katamari sub_824D0290; PAC | D3D_CBlocker_Check  // katamari-nx: N&B sub_82634740, D3D_CBlocker_Check: sig 0.66/0.26
 BANJO_RENUT_HOOK(sub_82448BD0, IsFencePending_hook);  // ncaa: Katamari sub_824E03D0; PAC | D3DDevice_IsFencePending  // katamari-nx: N&B sub_8225D468, D3DDevice_IsFencePending: sig 0.71/0.47

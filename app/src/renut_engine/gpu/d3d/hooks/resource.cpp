@@ -7,8 +7,8 @@
  * D3D's allocator (sub_8264A160 / MarkBits). The other resources D3D creates
  * (CreateTexture, CreateVertexBuffer, CreateIndexBuffer, the level surfaces
  * and volumes) get their headers from the records heap and their data from
- * the guest physical heap, where N&B's XMemAlloc would put them (its physical
- * allocations are XPhysicalAlloc's). D3DResource_Destroy frees those. N&B's
+ * the game's XMemAlloc, as the native D3D does (ncaa: its own memory manager;
+ * N&B's physical path is XPhysicalAlloc's). D3DResource_Destroy frees those. N&B's
  * own code also builds resources D3D destroys (its command buffers, a header
  * and data from its XMemAlloc): their memory goes back to N&B's allocator
  * (XMemFree), the only call into game code here, for memory only the game's
@@ -59,10 +59,10 @@ using namespace renut::gpu;
 // katamari-nx: Beautiful Katamari's XMemFree is sub_824CAB98 (the hardware-device init frees with
 // `lis r4,0xB1800000; li r3,0; bl` to it where N&B's calls sub_822089F0).
 REX_IMPORT(__imp__sub_82493620, GameXMemFree, void(u32, u32));  // (ncaa: sub_824CAB98->sub_82493620)
-// The kernel's physical memory, as XPhysicalAlloc / XPhysicalFree use it.
-REX_IMPORT(__imp__MmAllocatePhysicalMemoryEx, MmAllocatePhysicalMemoryEx,
-           u32(u32, u32, u32, u32, u32, u32));
-REX_IMPORT(__imp__MmFreePhysicalMemory, MmFreePhysicalMemory, void(u32, u32));
+// ncaa: its XMemAlloc (size, attributes). The game overrides both with its own memory manager, which takes
+// about 396 MB of the 512 MB at boot and serves D3D's resource data out of those pools: taken from the kernel
+// instead (what N&B's and Katamari's XMemAlloc do), loading a game ran out of physical memory.
+REX_IMPORT(__imp__sub_82441AA0, GameXMemAlloc, u32(u32, u32));
 
 // ilomilo-nx (2026-11-25, two players: guest physical memory ran out after two minutes on the menus): the live D3D
 // physical allocations by size and the game's caller (the hooked call's LR), the largest groups logged every 10 s.
@@ -156,21 +156,12 @@ void FreeHeader(u32 va) {
   records::FreeRaw(GuestPtr<void>(va));
 }
 
-// Resource data: XMemAlloc's physical path for its attributes (0x822346A8:
-// the alignment from bits 24-27, the protection from bits 28-29), then
-// XPhysicalAlloc (0x826F1FB8), which asks the kernel. 0 on failure.
-constexpr u32 kGameNoLargePagesVa = 0x83EE0AB0;  // XPhysicalAlloc drops MEM_LARGE_PAGES while set (katamari-nx: 0x82DA3778->0x8315DFE0) (ncaa: 0x8315DFE0->0x83EE0AB0)
-
+// Resource data: the game's XMemAlloc with D3D's own attributes (bit 31
+// physical), as the native D3D calls it. 0 on failure.
 u32 AllocPhysical(u32 size, u32 attributes) {
-  static constexpr u32 kAlignment[16] = {4,    4,    4,     8,     16,    32,     64,     128,
-                                         256,  512,  0x400, 0x800, 0x1000, 0x2000, 0x4000, 0x8000};
-  static constexpr u32 kProtect[4] = {0x20000404, 0x204, 4, 0x404};
   if (!size)
     return 0;
-  u32 protect = kProtect[(attributes >> 28) & 3];
-  if (const auto *no_large_pages = GuestPtr<const be_u32>(kGameNoLargePagesVa); u32(*no_large_pages))
-    protect &= ~0x20000000u;
-  const u32 va = MmAllocatePhysicalMemoryEx(0, size, protect, 0, ~0u, kAlignment[(attributes >> 24) & 0xF]);
+  const u32 va = GameXMemAlloc(size, attributes);
   if (!va)
     RGPU_ERROR("D3D: {} bytes of physical memory not available", size);
   else if (REXCVAR_GET(ilomilo_physical_census))
@@ -178,12 +169,12 @@ u32 AllocPhysical(u32 size, u32 attributes) {
   return va;
 }
 
-// XPhysicalFree (0x826F2048).
+// The game's XMemFree, as D3D's destroy calls it for resource data.
 void FreePhysical(u32 va) {
   if (va && REXCVAR_GET(ilomilo_physical_census))
     census::Remove(va);
   if (va)
-    MmFreePhysicalMemory(0, va);
+    GameXMemFree(va, kAllocPhysical);
 }
 
 // The GPU format table (word_82005200): per D3D format low 6 bits, bits per
@@ -927,14 +918,7 @@ void DestroyGuestResource(u32 resource) {
   if (!r)
     return;
   const bool owned = OwnsHeader(resource);
-  auto free_data = [owned](u32 va) {
-    if (!va)
-      return;
-    if (owned)
-      FreePhysical(va);
-    else
-      GameXMemFree(va, kAllocPhysical);
-  };
+  auto free_data = [](u32 va) { FreePhysical(va); };  // ncaa: the hooks' and the game's data share one allocator
   const u32 common = r[0];
   auto wait = [&] {
     if (const u32 fence = r[2])

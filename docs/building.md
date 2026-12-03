@@ -51,7 +51,7 @@ why): that register stays live at every indirect call, and `cc_entry_census.py` 
 `generated/rexglue.cmake` adds the recomp target and `renut_pch.h`'s folder only when `generated/sources.cmake`
 exists at configure time. `tools/build_pc.bat` generates first when `generated/rexglue.cmake` is missing (port
 197); a build that still stops at "'renut_pch.h' file not found" needs a configure after the code generation
-(touch `app/CMakeLists.txt` and build again). `tools/build_pc.bat` builds without Renut unless `RENUT=ON`.
+(touch `app/CMakeLists.txt` and build again). `tools/build_pc.bat` builds Renut in unless `RENUT=OFF`.
 
 ## 3. The shaders
 

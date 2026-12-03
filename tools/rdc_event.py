@@ -49,6 +49,20 @@ try:
         say("event", eid, a.GetName(sfile), "indices", a.numIndices, "instances", a.numInstances,
             "baseVertex", a.baseVertex, "indexOffset", a.indexOffset)
         try:
+            if controller.GetAPIProperties().pipelineType == rd.GraphicsAPI.D3D12:
+                # NCAA 2014-nx: the same state from a Direct3D 12 capture.
+                s = controller.GetD3D12PipelineState()
+                ds = s.outputMerger.depthStencilState
+                rs = s.rasterizer.state
+                say("   depth test", ds.depthEnable, "write", ds.depthWrites, "func", ds.depthFunction,
+                    "stencil", ds.stencilEnable)
+                say("   cull", rs.cullMode, "front ccw", rs.frontCCW, "depth clip", rs.depthClip,
+                    "fill", rs.fillMode)
+                vp = s.rasterizer.viewports[0]
+                sc = s.rasterizer.scissors[0]
+                say("   viewport %.1f %.1f %.1f %.1f depth %.3f..%.3f scissor %d %d %d %d" % (
+                    vp.x, vp.y, vp.width, vp.height, vp.minDepth, vp.maxDepth, sc.x, sc.y, sc.width, sc.height))
+                raise StopIteration
             vk = controller.GetVulkanPipelineState()
             ds = vk.depthStencil
             rs = vk.rasterizer
@@ -58,6 +72,8 @@ try:
                 "discard", rs.rasterizerDiscardEnable, "fill", rs.fillMode, "topology", vk.inputAssembly.topology)
             vp = vk.viewportScissor.viewportScissors[0].vp
             say("   viewport %.1f %.1f %.1f %.1f depth %.3f..%.3f" % (vp.x, vp.y, vp.width, vp.height, vp.minDepth, vp.maxDepth))
+        except StopIteration:
+            pass
         except Exception as e:
             say("   state ?", e)
         # The pixel shader's textures as bound: resource, view format and swizzle.

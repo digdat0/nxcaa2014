@@ -161,6 +161,76 @@ offsets (`renut_engine/gpu`), and older base sources (hot-copy and native-render
   (`qkl_boot.AST` 592, `qkl_misc.AST` 14, overlapping). The other archives showed none, which does not prove they hold
   none under another compression: Renut's `shader_capture` after play is the check.
 
+### First build with Renut (2026-12-03)
+
+- **DXC:** Microsoft's release zip `dxc_2026_11_26.zip` (v1.10.2611, sha256
+  `c3a3a2ae487b80907671eb2b141749a875fe316f50de228d1bf20eb96374f113`, downloaded with the user's approval), its x64
+  `bin` and `lib` files in `app/thirdparty/reblue-XenosRecomp/thirdparty/dxc-bin` (git-ignored; docs/building.md
+  section 2).
+- **Delta chain:** with the private unread range at 11008-12224 the render thread compares **40** device chunks (N&B
+  39). `backend/queued.cpp`'s `static_assert` says so. The runtime layout guard and the snapshot-delta verify (first
+  census) still have to confirm the range.
+
+### First Renut runs (2026-12-03)
+
+- The build links (one job beside another session's emulator run, once, on the user's word).
+- PC default backend is `renut_gpu_backend = "d3d12"`; the Vulkan runs pass `--renut_gpu_backend=vulkan`.
+- **Command buffers: this game uses them.** The first run (D3D12) faulted 15 s in: Katamari leaves the three command
+  buffer functions unhooked, so the game recorded natively over Renut's ring and `0x82471718` read a bad segment list.
+  Now hooked (`d3d/hooks/device.cpp`; evidence in `tools/renut_hook_map_ncaa.txt`):
+
+  | Function | Address | Note |
+  |---|---|---|
+  | `D3DDevice_BeginCommandBuffer` | `0x824A5B98` | keeps `pPersistTags` (r7); rects r8, TileCount r9 (new `_persist_hook` form). One caller, `0x836BC1C8`, passes no persist tags |
+  | `D3DDevice_EndCommandBuffer` | `0x824A6108` | caller `0x836B3220` |
+  | `D3DDevice_RunCommandBuffer` | `0x82471718` | caller `0x824679E8`. A `Common` type of 10 takes another path in the original (`0x824A6CF8`); not seen yet |
+
+  `0x824A6540` (called before End, returns sizes) and `0x824A6698` (writes token 1407 into the ring) are left native.
+  The game records on a second device (type 2).
+- The next runs showed legal screen, title, menus, team select, game setup and loading, then faulted while loading
+  into the game at changing addresses (`0x8247F690`, a vector store to a bad destination; `serializeIndStream failed
+  with error: 8007000e`). Behind both: **guest physical memory ran out** (`D3D: ... bytes of physical memory not
+  available`, thousands of lines).
+- **Cause (game-specific):** this game replaces `XMemAlloc` / `XMemFree` (`0x82441AA0` / `0x82493620`) with its own
+  memory manager, which takes about 396 MB of the 512 MB from the kernel at boot and serves D3D's resource data out of
+  those pools. Renut's resource hooks asked the kernel instead (N&B's and Katamari's `XMemAlloc` do), so every
+  texture and buffer came on top of the pools. A temporary SDK diagnostic (live physical allocations by guest call
+  chain; the same boot on Renut and on the emulated GPU) showed it: at the first failure 429.6 MB live, 396 MB of it
+  the manager's, the growth after boot 2,200 allocations from `CreateVertexBuffer` / `CreateIndexBuffer` /
+  `CreateTexture`.
+- **Fix:** `d3d/hooks/resource.cpp` allocates resource data with the game's `XMemAlloc` and D3D's own attributes
+  (read from `0x82498140` and `0x824A0C90`: vertex buffers `0xA2800000`-based, textures `0x8C800000`-based) and frees
+  it with its `XMemFree`. Headers stay in the renderer's record blocks. With it a 240 s run loads the exhibition game
+  and plays downs with no fault and no allocation failure.
+
+### The missing 3D scene (2026-12-03)
+
+With the memory fix, menus and overlays drew, but stadium, field and players did not (D3D12 and Vulkan alike).
+
+- **Found in a RenderDoc capture** (D3D12, in a play): the scene pass's 893 draws wrote neither colour nor depth.
+  Their vertex shader output was `(0,0,0,0)` for every vertex: the matrix it multiplies by, vertex `c156`-`c159`,
+  was zero in the bound constants, with the registers around it filled.
+- **Ruled out by runs:** delta snapshots (`banjo_renut_snapshot_deltas=false`: the same picture) and replay
+  inheritance (`banjo_renut_replay_inherits=true`: the same). The delta layout guard passes. The scene draws are
+  recorded on a second device (`A34C0000`; the title device is `A39D0000`) with no inherit tags and replayed.
+- **Cause (game-specific):** the engine loads some float constants, its camera matrices among them, with a GPU
+  `LOAD_ALU_CONSTANT` packet that reads them from memory (`0x82468FA0`: device, stage, start register, data, register
+  count; called through `0x82469020`, from the engine's setter `0x82466230` when its flag asks for it). They never
+  reach the device's constant shadow, which is what Renut reads.
+- **Fix:** `d3d/hooks/state.cpp`, `GpuLoadShaderConstants_hook`: copies the registers into the device at the call and
+  marks them pending, then runs the original. Assumption to revisit if a draw ever shows stale values: the data is
+  read at the call, while the console reads it when the GPU runs the packet.
+- **After it:** stadium, stands, lights and players draw in gameplay and the pregame show; steady 65 fps on this PC.
+- **Still wrong** (next): the crowd and stands come out washed out (white and pink) and players dark, where the
+  emulated GPU colours them; the field is black on both renderers.
+
+RenderDoc on this PC (GeForce GTX 660 Ti, RenderDoc 1.46): under its Vulkan layer the game loses the device a few
+seconds after boot and the captures do not replay (the same run without RenderDoc has no loss), so captures are taken
+on D3D12: `tools/run_pc_rdc.ps1 -Backend d3d12`. Fixed in the tools on the way: the run was never stopped (`$game`
+was the `-Game` parameter), the Vulkan layer was not enabled for a portable RenderDoc, `rdc_run.ps1` did not quote a
+script path with a space, and `rdc_event.py` printed no state for D3D12. RenderDoc's first start showed its analytics
+prompt, which blocks the capture script: opted out in `%APPDATA%\qrenderdoc\UI.config`.
+
 ### Another recomp of this executable
 
 - [LegendaryDoors/NCAAFootball14Recomp](https://github.com/LegendaryDoors/NCAAFootball14Recomp) (BSD-3-Clause, PC,
