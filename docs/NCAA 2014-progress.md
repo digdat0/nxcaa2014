@@ -20,6 +20,8 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | 2026-12-03 | 1 | Missing field players and video screens: command-buffer replays inherit the engine's own constants | done |
 | 2026-12-03 | 1 | Delta layout guard error fixed (the engine's constant marks restored before capture) | done |
 | 2026-12-03 | 1 | Scorebug and menu panels: the D3D12 layer's stencil reference fixed; gameplay looks right on PC | done |
-| 2026-12-03 | 1 | Built-pointer scan, full post-codegen run, censuses | in progress |
+| 2026-12-03 | 1 | Built-pointer scan clean, full post-codegen run, 359 hooked addresses not bypassed | done |
+| 2026-12-03 | 2 | Register entry and exit censuses: one entry exception listed, exit reads value-independent | done |
+| 2026-12-03 | 3 | deko3d shader tools built; all 601 shaders compiled; first Switch NRO build | in progress |
 | | 1 | CG-13 census and the other first censuses | not started |
-| | 2-11 | | not started |
+| | 4-11 | | not started |

@@ -28,7 +28,12 @@ NOREAD = re.compile(r'^(vspltis[bhw]|vspltis[bhw]128|lvlx|lvlx128|lvrx|lvrx128)$
 # only), where reg_liveness.defuse counts the destination as read; they count only when the destination is not also a
 # source. And the float estimates defuse does not know (it answers "everything"): they read their one source.
 NODEST = re.compile(r'^(vupkd3d128|vmrghw|vmrglw|vmrghw128|vmrglw128|vsraw|vsrw|vslw|vctsxs|vctuxs|vcfsx|vcfux|'
-                    r'vexptefp|vlogefp|vrefp|vrsqrtefp|vexptefp128|vlogefp128|vrefp128|vrsqrtefp128)$')
+                    r'vexptefp|vlogefp|vrefp|vrsqrtefp|vexptefp128|vlogefp128|vrefp128|vrsqrtefp128|'
+                    # nxcaa2014 (2026-12-03): vslo / vrfi* write all of vD from their sources (checked in the generated code:
+                    # one simde store of simde_mm_vslo / simde_mm_round_ps of the source loads).
+                    r'vslo|vslo128|vrfip|vrfim|vrfin|vrfiz|vrfip128|vrfim128|vrfin128|vrfiz128)$')
+# nxcaa2014 (2026-12-03): reg_liveness.defuse does not know `nand` (it answers "everything"); it reads rA and rB only.
+NAND = re.compile(r'^nand$')
 FLOAT_EST = re.compile(r'^(fres|frsqrte)$')
 SELF = re.compile(r'^(vxor|vxor128|vsubuwm|vsububm|vsubuhm|vandc|vandc128)$')
 
@@ -42,6 +47,8 @@ def du(c):
     ops = [o.strip() for o in c.group(2).split(',')]
     if mn.startswith('('):
         return 0, 0  # banjo-nx: a post-codegen tool's note in the comments, "(tools/vec_lvlx_splat.py: ...)", no instruction
+    if NAND.match(mn) and len(ops) == 3:
+        return rl.regs(ops[0]), rl.regs(ops[1]) | rl.regs(ops[2])
     if FLOAT_EST.match(mn) and len(ops) == 2:
         return rl.regs(ops[0]), rl.regs(ops[1])
     if NODEST.match(mn) and ops and ops[0] not in ops[1:]:

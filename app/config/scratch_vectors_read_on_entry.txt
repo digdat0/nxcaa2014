@@ -1,0 +1,5 @@
+# Scratch vector registers a pointer-reached function reads on entry (tools/cc_entry_census.py, 2026-12-03); read by
+# tools/reg_liveness.py, which then keeps them live at every indirect call.
+v61  # sub_82482098: stores v61 on the path that skips its lvx128 (index r4 >= the count at r3+280)
+v62  # sub_82482098: built lane by lane with vrlimi128 from the register's old value
+v63  # sub_82482098: as v62

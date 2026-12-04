@@ -381,3 +381,22 @@ functions). Nothing to add to `app/overrides.toml`.
   built-in configs it names do not exist for this game: they are written at Step 10. Test builds read a full
   `renut.toml`.
 
+
+## Step 2: the register convention checked on this game (2026-12-03)
+
+- Entry census (`tools/cc_entry_census.py`): 137,836 functions, 72,482 reached through pointers. One function reads
+  scratch vectors on entry: `sub_82482098` (v61 stored on the path that skips its load; v62 and v63 built lane by lane
+  from their old values). Listed in `app/config/scratch_vectors_read_on_entry.txt`, so `reg_liveness.py` keeps them
+  live at every indirect call (takes effect at the next post-codegen; there are no machine copies yet).
+- Exit census (`tools/cc_exit_census.py`, `tools/cc_exit_reads.py`): 104,881 indirect call sites. The first run flagged
+  66, from three forms the census did not know and that read nothing of the flagged register: `vslo128` and `vrfip128`
+  (the generated code writes the whole destination from the sources) and `nand` (unknown to `reg_liveness.defuse`,
+  which then answers "reads everything"). With those added to the census: 9 sites, all r0 read by the debug trap
+  `twi 31,r0,22`, which only logs. Verdict: value-independent; `SASRT_REG_LIVENESS_EXIT_ABI` and `_HOOKS_ABI` stay on.
+
+## deko3d shader tools and package (2026-12-03)
+
+- `uam` 1.1.0 built here with MinGW GCC. All 601 of the game's shaders compile for deko3d: 222 vertex (DKSH median
+  3,328 bytes, largest 24,832) and 379 pixel (median 5,376, largest 315,392); 0 failed.
+- `tools/run_ryujinx.ps1` points at this PC's emulator with this port's own data folder (keys, bis and settings copied
+  from the emulator's portable folder; `switch/nxcaa2014/game_root` is a junction to the extracted disc). Not run yet.
