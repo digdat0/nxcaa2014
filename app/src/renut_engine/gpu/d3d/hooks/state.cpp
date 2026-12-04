@@ -241,20 +241,58 @@ void D3DDevice_SetPixelShaderConstantI_hook(u32 device, u32 start, mapped_u32 da
 // device here, at the call (the GPU reads them when it runs the packet), and marked as a set constant is.
 REX_IMPORT(__imp__sub_82468FA0, GameGpuLoadShaderConstants, void(u32, u32, u32, u32, u32));
 
-void GpuLoadShaderConstants_hook(u32 device_va, u32 stage, u32 start, u32 data, u32 count) {
-  FlushDeferredVertices(device_va);  // a Begin*Vertices draw still waiting reads the constants as they were
+// 'dwords' of guest data into the device's float constants from register 'first' on (0-255 vertex, 256-511 pixel),
+// marked dirty by group of four registers.
+static void LoadDeviceConstants(u32 device_va, u32 first, u32 data, u32 dwords) {
   auto *device = GuestPtr<d3d::Device>(device_va);
   const auto *source = GuestPtr<const u8>(data);
-  if (device && source && stage < 2 && count && start < 256 && count <= 256 - start) {
-    std::memcpy(reinterpret_cast<u8 *>(device) + offsetof(d3d::Device, m_Constants) + 0x300 +
-                    ((stage << 8) + start) * 16,
-                source, count * 16);
-    uint64_t mask = 0;
-    for (u32 group = start >> 2; group <= (start + count - 1) >> 2; ++group)
-      mask |= uint64_t(1) << (63 - group);
-    device->m_Pending[stage] = uint64_t(device->m_Pending[stage]) | mask;
+  if (!device || !source || !dwords || first >= 512 || dwords > (512 - first) * 4)
+    return;
+  std::memcpy(reinterpret_cast<u8 *>(device) + offsetof(d3d::Device, m_Constants) + 0x300 + first * 16, source,
+              dwords * 4);
+  const u32 last = first + (dwords - 1) / 4;
+  uint64_t mask[2] = {};
+  for (u32 reg = first; reg <= last; ++reg)
+    mask[reg >> 8] |= uint64_t(1) << (63 - ((reg & 255) >> 2));
+  for (u32 stage = 0; stage < 2; ++stage) {
+    if (mask[stage])
+      device->m_Pending[stage] = uint64_t(device->m_Pending[stage]) | mask[stage];
   }
+}
+
+void GpuLoadShaderConstants_hook(u32 device_va, u32 stage, u32 start, u32 data, u32 count) {
+  FlushDeferredVertices(device_va);  // a Begin*Vertices draw still waiting reads the constants as they were
+  if (stage < 2 && start < 256 && count <= 256 - start)
+    LoadDeviceConstants(device_va, (stage << 8) + start, data, count * 4);
   GameGpuLoadShaderConstants(device_va, stage, start, data, count);
+}
+
+// ncaa: the engine's other GPU constant set [0x82468ED8](entry, data, register count): the constant's start register and
+// stages come from its entry of a table (16 bytes each: start register at +4, flags at +12, bit 0 vertex, bit 1 pixel),
+// and for each stage it opens a SET_SHADER_CONSTANTS packet in the ring (0x82468680) and copies the values into it. The
+// stadium's lighting constants (vertex c192-c207, pixel c204-c207 among them) are set only this way; without them every
+// lit surface was black. The values are copied into the device here, as for the load above.
+constexpr u32 kGpuConstantEntries = 0x83E92824;  // ncaa: the table's address
+constexpr u32 kGpuConstantContext = 0x83E927A0;  // ncaa: -> the context whose device the packets go to
+REX_IMPORT(__imp__sub_82468ED8, GameGpuSetShaderConstants, void(u32, u32, u32));
+
+void GpuSetShaderConstants_hook(u32 index, u32 data, u32 count) {
+  GameGpuSetShaderConstants(index, data, count);
+  auto word = [](u32 va) {
+    const auto *p = va ? GuestPtr<const be_u32>(va) : nullptr;
+    return p ? u32(*p) : 0u;
+  };
+  const u32 entry = word(kGpuConstantEntries) + index * 16;
+  const u32 context = word(kGpuConstantContext);
+  const u32 device_va = context ? word(context + (word(context + 188) ? 16 : 12)) : 0u;
+  const u32 start = word(entry + 4), flags = word(entry + 12);
+  if (!device_va || start >= 256 || !count || count > 256 - start)
+    return;
+  FlushDeferredVertices(device_va);
+  for (u32 stage = 0; stage < 2; ++stage) {
+    if (flags & (1u << stage))
+      LoadDeviceConstants(device_va, (stage << 8) + start, data, count * 4);
+  }
 }
 
 // void D3DDevice_EndIndexedVertices(D3DDevice*) [0x8263ED90]: the inline end
@@ -675,6 +713,7 @@ BANJO_RENUT_UNHOOKED_HOOK(unlinked_82636E40, D3DDevice_GetStreamSource_hook);  /
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_82244B18, D3DDevice_GetViewport_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_GetViewport  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824DC1A0 0.20, next 0.11))
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_826370E8, D3DDevice_SetClipPlane_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_SetClipPlane  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824D5048 0.34, next 0.33))
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_82637138, D3DDevice_SetVertexFetchConstant_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_SetVertexFetchConstant  // katamari-nx: not hooked (signature too weak or ambiguous (sub_824DE100 0.38, next 0.29))
+BANJO_RENUT_HOOK(sub_82468ED8, GpuSetShaderConstants_hook);  // ncaa: constants set inline in the ring; see the function
 BANJO_RENUT_HOOK(sub_82468FA0, GpuLoadShaderConstants_hook);  // ncaa: no N&B / Katamari counterpart; see the function
 BANJO_RENUT_HOOK(sub_824592D8, D3DDevice_SetVertexShaderConstantB_hook);  // ncaa: Katamari sub_824D4470; HAND | D3DDevice_SetVertexShaderConstantB  // katamari-nx: N&B sub_821F0B40, signature 0.84 (next 0.77)
 BANJO_RENUT_HOOK(sub_82466170, D3DDevice_SetPixelShaderConstantB_hook);  // ncaa: Katamari sub_824D44D0; HAND | D3DDevice_SetPixelShaderConstantB  // katamari-nx: N&B sub_82237208, signature 0.84 (next 0.77)

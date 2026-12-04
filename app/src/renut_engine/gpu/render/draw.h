@@ -452,6 +452,9 @@ PresentImage FrontBufferImageLocked(u32 texture_va);
 // Port 169 (from fnxf_xiii; banjo_renut_scaler_crop): the same, scanning out the scaler's source rect (x1 y1 x2 y2,
 // guest pixels) when it is a part of the front buffer from its corner.
 PresentImage FrontBufferImageLocked(u32 texture_va, const i32 scaler[4]);
+// ncaa-nx (2026-12-03): waits for the GPU and writes the level 0 resolved into this texture to its guest memory
+// (tiled 8_8_8_8 only). For textures the game's CPU reads.
+bool WriteResolveToGuestLocked(u32 texture_va);
 // banjo-nx (2026-10-19): the texture at that address holds what a resolve wrote (not a new, uninitialised image).
 bool FrontBufferWrittenLocked(u32 texture_va);
 

@@ -49,6 +49,12 @@ REXCVAR_DEFINE_BOOL(deadpool_up_min_vertex, true, "Banjo/Enhancements",
                     "and a draw with no vertex or no index is not queued. false: as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// ncaa-nx (2026-12-03): see GameBuildComposite_hook.
+REXCVAR_DEFINE_BOOL(ncaa_renut_composite_readback, true, "Banjo/Enhancements",
+                    "ncaa-nx: the textures the game composes while loading (field, uniform and crowd art) are written back "
+                    "to guest memory after their resolve, as the game's CPU compresses them. false: they stay on the GPU "
+                    "(black field)");
+
 using namespace renut::gpu;
 
 // A float argument also takes the GPR (or stack) slot of its position, which
@@ -328,6 +334,8 @@ void D3DDevice_Clear_hook(u32 device, u32 count, u32 rects_va, u32 flags, u32 co
   }
 }
 
+thread_local u32 g_in_texture_composite = 0;  // ncaa-nx: inside sub_824879D8 on this thread
+
 // void D3DDevice_Resolve(D3DDevice*, DWORD Flags, const D3DRECT *pSourceRect,
 //     D3DBaseTexture *pDestTexture, const D3DPOINT *pDestPoint, UINT DestLevel,
 //     UINT DestSliceOrFace, const D3DVECTOR4 *pClearColor, float ClearZ,
@@ -346,6 +354,21 @@ void D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture
   }
   Resolve(device, flags, has_rect ? &rect : nullptr, dest_texture, dest_x, dest_y, dest_level,
           dest_slice, color_va, float(clear_z), clear_stencil, parameters);
+  if (g_in_texture_composite && dest_level == 0 && dest_slice == 0 && !(flags & 4) && Active() &&
+      !IsRecordingCommandBuffer(device) && REXCVAR_GET(ncaa_renut_composite_readback)) {
+    render_thread::Queue([dest_texture] { WriteResolveToGuestLocked(dest_texture); });
+    render_thread::Drain();  // the CPU compresses these texels next
+  }
+}
+
+// ncaa-nx (2026-12-03): sub_824879D8 draws a composite texture (field, uniform and crowd art), resolves it and leaves it
+// for the CPU to compress. Its resolves are written back to guest memory (WriteResolveToGuestLocked).
+REX_IMPORT(__imp__sub_824879D8, GameBuildComposite, u32(u32, u32));
+u32 GameBuildComposite_hook(u32 composite, u32 flag) {
+  ++g_in_texture_composite;
+  const u32 result = GameBuildComposite(composite, flag);
+  --g_in_texture_composite;
+  return result;
 }
 
 // void D3DDevice_BeginTiling(D3DDevice*, DWORD Count, const D3DRECT *pTileRects,
@@ -710,6 +733,7 @@ BANJO_RENUT_UNHOOKED_HOOK_RAW(sub_BeginIndexedVertices) {
 }
 BANJO_RENUT_HOOK(sub_8247DC98, D3DDevice_ClearF_hook);  // ncaa: Katamari sub_824F3248; PAC | D3DDevice_ClearF  // katamari-nx: N&B sub_8224F110, D3DDevice_ClearF: sig 0.71/0.40; reads the targets +12432.. and tiling surfaces +12720.. as N&B +12448 / +12736
 BANJO_RENUT_HOOK(sub_8247DDD8, D3DDevice_Clear_hook);  // ncaa: Katamari sub_824F3370; PAC | D3DDevice_Clear  // katamari-nx: N&B sub_8224F238, signature 0.84 (next 0.36)
+BANJO_RENUT_HOOK(sub_824879D8, GameBuildComposite_hook);  // ncaa: composite textures read by the CPU
 BANJO_RENUT_HOOK(sub_8246FE30, D3DDevice_Resolve_hook);  // ncaa: Katamari sub_824F12B8; HAND | D3DDevice_Resolve  // katamari-nx: N&B sub_821FC7A0, signature 0.78 (next 0.33)
 BANJO_RENUT_UNHOOKED_HOOK_SHARED(unlinked_82246798, D3DDevice_BeginTiling_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_BeginTiling: N&B's update form, see below
 BANJO_RENUT_UNHOOKED_HOOK(unlinked_821E17C0, D3DDevice_EndTiling_hook);  // ncaa: unhooked, as in Katamari | D3DDevice_EndTiling: N&B's update form, see below

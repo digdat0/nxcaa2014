@@ -14,6 +14,8 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | 2026-12-03 | 1 | DXC binaries fetched (approved); first PC compile with Renut stopped at one device-chunk assert, fixed | done |
 | 2026-12-03 | 1 | PC build with Renut (Vulkan) to gameplay: resource memory from the game's allocator (loading crashes fixed) | done |
 | 2026-12-03 | 1 | Missing 3D scene: the engine's GPU constant load hooked (camera matrices); stadium and players draw | done |
-| 2026-12-03 | 1 | Renut picture faults: washed-out crowd, dark players, black field | in progress |
+| 2026-12-03 | 1 | Black field: the CPU-read composite textures are written back to guest memory | done |
+| 2026-12-03 | 1 | Washed-out crowd, dark players: the engine's ring-inline constants reach Renut's device | done |
+| 2026-12-03 | 1 | Renut picture faults left: dark far field, black home jerseys, video screens | in progress |
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 2-11 | | not started |

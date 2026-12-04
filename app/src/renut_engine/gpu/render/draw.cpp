@@ -20679,6 +20679,73 @@ bool ReadRenderTargetLocked(const u8 *device_state, u32 source, u32 &width, u32 
   return read_back;
 }
 
+// ncaa-nx (2026-12-03): Renut's resolves stay on the host GPU, but NCAA Football 14's CPU reads the textures it composes
+// while loading (the field, uniforms and crowd art: drawn, resolved, then block-compressed on the CPU). With nothing
+// written there the compressed textures were zero: a black field. The resolved level 0 is read back now, waiting for the
+// GPU, and written into the destination's guest memory as the console's resolve leaves it (tiled, 8_8_8_8, 8-in-32).
+bool WriteResolveToGuestLocked(u32 texture_va) {
+  auto &s = State();
+  HostTexture *texture = FindHostTextureLocked(texture_va);
+  const auto *header = GuestPtr<const d3d::BaseTexture>(texture_va);
+  if (!texture || !texture->texture || !header || !Video::EnsureCommandListLocked())
+    return false;
+  const TextureFetch fetch = TextureFetch::FromHeader(header->Format);
+  u32 width = 0, height = 0, depth = 0;
+  fetch.Size(width, height, depth);
+  if (fetch.Format() != GpuTextureFormat::Fmt8_8_8_8 || !fetch.Tiled() || fetch.Endian() != 2 ||
+      fetch.Swizzle() != 0x60A || texture->host_format != plume::RenderFormat::R8G8B8A8_UNORM ||
+      texture->alloc_width != width || texture->alloc_height != height) {
+    static uint32_t logged = 0;
+    if (LogLimited(logged, 8))
+      RGPU_WARN("[renut] resolve into {:08X} not written to guest memory: {}x{} format {} tiled {} endian {} swizzle "
+                "{:03X}, host {}x{} format {}", texture_va, width, height, u32(fetch.Format()), fetch.Tiled(),
+                fetch.Endian(), fetch.Swizzle(), texture->alloc_width, texture->alloc_height, u32(texture->host_format));
+    return false;
+  }
+  const TextureLevelLayout layout = GetTextureLevelLayout(fetch, 0);
+  const u32 guest_pa = (layout.page << 12) + layout.offset;
+  u8 *guest = GuestPhysicalPtr<u8>(guest_pa);
+  if (!guest || !layout.pitch_texels)
+    return false;
+  const u32 row_texels = (width + 63u) & ~63u;  // D3D12: 256-byte rows
+  const uint64_t bytes = uint64_t(row_texels) * height * 4;
+  std::unique_ptr<plume::RenderBuffer> readback =
+      s.device->createBuffer(plume::RenderBufferDesc::ReadbackBuffer(bytes));
+  if (!readback)
+    return false;
+  TransitionTextureLocked(texture, plume::RenderTextureLayout::COPY_SOURCE);
+  const plume::RenderBox box(0, 0, int32_t(width), int32_t(height));
+  s.command_list->copyTextureRegion(
+      plume::RenderTextureCopyLocation::PlacedFootprint(readback.get(), plume::RenderFormat::R8G8B8A8_UNORM, width,
+                                                        height, 1, row_texels, 0),
+      plume::RenderTextureCopyLocation::Subresource(texture->texture.get()), 0, 0, 0, &box);
+  TransitionTextureLocked(texture, plume::RenderTextureLayout::SHADER_READ);
+  g_bound.framebuffer = nullptr;  // the copy ends any render pass
+  detail::SubmitAndWaitLocked(s);
+  bool written = false;
+  if (const auto *data = static_cast<const u8 *>(readback->map())) {
+    uint32_t end = 0;
+    for (u32 y = 0; y < height; ++y) {
+      const u8 *row = data + size_t(y) * row_texels * 4;
+      for (u32 x = 0; x < width; ++x) {
+        const u32 at = TiledOffset2D(x, y, layout.pitch_texels, 2);
+        const u8 argb[4] = {row[x * 4 + 3], row[x * 4 + 0], row[x * 4 + 1], row[x * 4 + 2]};
+        std::memcpy(guest + at, argb, 4);
+        end = std::max(end, at + 4);
+      }
+    }
+    readback->unmap();
+    rex::memory::MarkStoreCardsAt(StoreCards(), 0xA0000000u + (guest_pa & 0x1FFFFFFFu), end);  // store cards
+    written = true;
+    static uint32_t logged = 0;
+    if (LogLimited(logged, 4))
+      RGPU_INFO("[renut] resolve into {:08X} ({}x{}) written to guest memory at {:08X} (ncaa_renut_composite_readback)",
+                texture_va, width, height, guest_pa);
+  }
+  Video::RetireLocked(std::move(readback));
+  return written;
+}
+
 bool FrontBufferWrittenLocked(u32 texture_va) {
   const HostTexture *texture = FindHostTextureLocked(texture_va);
   return texture && texture->texture && texture->gpu_written;

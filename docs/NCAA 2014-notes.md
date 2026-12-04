@@ -221,8 +221,37 @@ With the memory fix, menus and overlays drew, but stadium, field and players did
   marks them pending, then runs the original. Assumption to revisit if a draw ever shows stale values: the data is
   read at the call, while the console reads it when the GPU runs the packet.
 - **After it:** stadium, stands, lights and players draw in gameplay and the pregame show; steady 65 fps on this PC.
-- **Still wrong** (next): the crowd and stands come out washed out (white and pink) and players dark, where the
-  emulated GPU colours them; the field is black on both renderers.
+- **Still wrong** at that point: the crowd and stands washed out (white and pink), players dark and the field black.
+  The two faults below explain it.
+
+### Black field: composite textures the CPU reads (2026-12-03)
+
+- **Seen:** in the capture the field draw sampled a 256x512 BC3 and a 1024x2048 BC1 texture that were all zero. The
+  emulated GPU had the same black field with its default `readback_resolve=none`, and drew it correctly with
+  `--readback_resolve=full`.
+- **Cause (game-specific):** while loading, the game draws composite art (field, uniforms, crowd) on the GPU, resolves
+  it and compresses it on the CPU. Renut's resolves never reach guest memory.
+- **Fix:** all of those resolves are made inside `sub_824879D8`. `GameBuildComposite_hook` (`d3d/hooks/draw.cpp`)
+  marks the thread, and each resolve inside is read back at once (render thread drained, GPU waited) and written to
+  the destination's guest memory, tiled 8_8_8_8 (`WriteResolveToGuestLocked`, `render/draw.cpp`). Key
+  `ncaa_renut_composite_readback` (default on). It stalls only during loading. Other formats are logged and skipped.
+  After it the compressed field textures hold data in a capture.
+
+### Black lighting: constants set inline in the ring (2026-12-03)
+
+- **Seen:** with the textures filled, the field draw still wrote black: vertex `c192`-`c207` and pixel `c204`-`c207`
+  were zero in the bound constants and in the device's shadow. A temporary packet log in the emulated GPU showed them
+  arriving in `SET_SHADER_CONSTANTS` packets.
+- **Cause (game-specific):** `sub_82468ED8(entry, data, count)` takes the start register and the stages from a table
+  (`0x83E92824`), opens that packet in the ring (`0x82468680`) and copies the values into it.
+- **Fix:** `GpuSetShaderConstants_hook` (`d3d/hooks/state.cpp`) copies the values into the device and marks them
+  pending, after the original.
+- **After it** (PC, D3D12 and the run `r_light2`): players, crowd, referees, jerseys of the visiting side and the near
+  field are lit.
+- **Still wrong** (next): the field past about the 30-yard line is nearly black with a sharp edge, Alabama's crimson
+  home jerseys draw black, the stadium video screens and some scorebug digits differ from the emulated GPU.
+- Not the cause: `0x8246D0C0` also writes `LOAD_ALU_CONSTANT` (shader constant blocks), but only from the game's own
+  draw preparation, which Renut replaces; the shaders' literals (registers 240-255) are Renut's own job.
 
 RenderDoc on this PC (GeForce GTX 660 Ti, RenderDoc 1.46): under its Vulkan layer the game loses the device a few
 seconds after boot and the captures do not replay (the same run without RenderDoc has no loss), so captures are taken
