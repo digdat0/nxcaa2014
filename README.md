@@ -1,4 +1,4 @@
-# NCAA Football 14 (ncaa2014-nx) web installer
+# nxcaa2014: web installer (NCAA Football 14)
 
 Made from renut_nx_ultimate_installer (below). State on 2026-12-03: configured for this game; **not usable yet**, as
 `release/` holds no NRO. The game's files are copied into the zip as they are (no packing or re-encodes yet). The
