@@ -282,12 +282,20 @@ With the memory fix, menus and overlays drew, but stadium, field and players did
   console's D3D holds these registers as GPU-owned.
 - **After it** (PC, Vulkan, run `r_own`): players draw in gameplay and the stadium video screens show the game.
 
+### Delta layout guard: the engine's constants lose their marks (2026-12-03)
+
+- **Seen:** the guard tripped on vertex group 52 (`c208`-`c211`), which turned the marked deltas off.
+- **Cause (game-specific):** at the trip the device's pending word had every group marked except `c156`-`c211`: the
+  game's D3D code clears the marks of the registers it holds as the GPU's own, after the engine has loaded them.
+- **Fix:** the engine setters' marks are kept apart too and put back into the device just before a capture reads them
+  (`NcaaRestoreEngineMarks`, `hooks/state.cpp`, called from `CaptureDelta`). The layout in `d3d.h` was right.
+- **After it** (run `r_guard3`): "1024 clean looks (122273 marked groups, 36537 changed, every change marked)".
+
 ### Still wrong on PC with Renut (2026-12-03)
 
 - Some scorebug digits are garbage and the visiting team's half of the scorebug is blank.
-- In the overhead play-call view parts of the stadium are white: pixels nothing draws.
-- The log has `[error] delta layout guard: float constant groups changed with no dirty mark (vertex ...0800)`. It must
-  be explained and fixed before the CG-13 and snapshot censuses.
+- In the overhead play-call view parts of the stadium were white (pixels nothing draws); the run after the player fix
+  did not show it. To confirm.
 
 RenderDoc on this PC (GeForce GTX 660 Ti, RenderDoc 1.46): under its Vulkan layer the game loses the device a few
 seconds after boot and the captures do not replay (the same run without RenderDoc has no loss), so captures are taken
@@ -304,6 +312,15 @@ prompt, which blocks the capture script: opted out in `%APPDATA%\qrenderdoc\UI.c
 - It carries a **game fix** to keep in mind: a mascot game can reach pregame before a queued in-game service request
   is drained; it defers the loading transition while draining (`0x82836FD0` start, `0x82837750` drain, `0x824F9EA8`
   transition). Also generated function lists that could be compared with ours.
+
+## To bring in at Step 3 (user's pointer, 2026-12-03)
+
+- Shader variant predictor and compressed DKSH cache (version 2):
+  `docs/shader-variant-predictor.md` in ChanseyIsTheBest/renut_nx_ultimate_base (base ports 509 and 510; newer than the
+  local base copy). Tools `deko3d_variant_predict.py`, `deko3d_variant_cache.py`, `deko3d_dksh_dict.py`, and the NRO's
+  version 2 reader in `banjo_renut_deko3d.cpp`. Needs a sample pipeline list from a console play, score cuts calibrated
+  per game, and a dictionary trained on this port's cache. The NRO must have the version 2 reader before any release
+  compresses. The user approved downloading the tools needed.
 
 ## PC toolchain (this machine)
 

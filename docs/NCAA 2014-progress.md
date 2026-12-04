@@ -18,6 +18,7 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | 2026-12-03 | 1 | Washed-out crowd, dark players: the engine's ring-inline constants reach Renut's device | done |
 | 2026-12-03 | 1 | Black far field and home jerseys: the composite textures' lower mip levels are written back too | done |
 | 2026-12-03 | 1 | Missing field players and video screens: command-buffer replays inherit the engine's own constants | done |
-| 2026-12-03 | 1 | Renut faults left: scorebug digits, white overhead areas, delta layout guard error | in progress |
+| 2026-12-03 | 1 | Delta layout guard error fixed (the engine's constant marks restored before capture) | done |
+| 2026-12-03 | 1 | Renut fault left: scorebug digits and the visiting team's half | in progress |
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 2-11 | | not started |

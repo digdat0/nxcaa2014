@@ -171,6 +171,8 @@ REXCVAR_DEFINE_BOOL(banjo_renut_deferred_chain, false, "Banjo/Enhancements",
                     "capture outside the chain, so two devices keep the chain's order (Blur draws on one)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+void NcaaRestoreEngineMarks(uint32_t device_va, renut::gpu::d3d::Device *device);  // ncaa: d3d/hooks/state.cpp
+
 namespace renut::gpu {
 
 namespace {
@@ -2382,6 +2384,7 @@ void LayoutGuardInit() {
   auto *device = GuestPtr<d3d::Device>(device_va);
   if (!device)
     return nullptr;
+  ::NcaaRestoreEngineMarks(device_va, device);  // ncaa: before anything reads the pending marks
   DeltaChain &c = g_delta;
   // Port 391: the layout guard, before any path below consumes the marks (a pointer compare, two ORs and a count; a
   // look every Nth capture; nothing once off or retired).

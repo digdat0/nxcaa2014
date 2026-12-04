@@ -244,6 +244,10 @@ REX_IMPORT(__imp__sub_82468FA0, GameGpuLoadShaderConstants, void(u32, u32, u32, 
 
 // ncaa: the float constant groups the engine has set through these two setters (bit 63 - group, per stage).
 static std::atomic<uint64_t> g_engine_constant_groups[2];
+// ncaa: the marks of the engine's sets since the last capture, kept apart: the console's D3D clears the pending marks of
+// the registers it holds as the GPU's own (seen: c156-c211), after which Renut's deltas would miss the change.
+static std::atomic<uint64_t> g_engine_marks[2];
+static std::atomic<u32> g_engine_marks_device;
 
 // 'dwords' of guest data into the device's float constants from register 'first' on (0-255 vertex, 256-511 pixel),
 // marked dirty by group of four registers.
@@ -262,15 +266,18 @@ static void LoadDeviceConstants(u32 device_va, u32 first, u32 data, u32 dwords) 
     if (mask[stage]) {
       device->m_Pending[stage] = uint64_t(device->m_Pending[stage]) | mask[stage];
       g_engine_constant_groups[stage].fetch_or(mask[stage], std::memory_order_relaxed);
+      g_engine_marks[stage].fetch_or(mask[stage], std::memory_order_relaxed);
+      g_engine_marks_device.store(device_va, std::memory_order_relaxed);
     }
   }
 }
 
 void GpuLoadShaderConstants_hook(u32 device_va, u32 stage, u32 start, u32 data, u32 count) {
   FlushDeferredVertices(device_va);  // a Begin*Vertices draw still waiting reads the constants as they were
+  // After the original: whatever it does to the device while it opens the packet, the mark below stands.
+  GameGpuLoadShaderConstants(device_va, stage, start, data, count);
   if (stage < 2 && start < 256 && count <= 256 - start)
     LoadDeviceConstants(device_va, (stage << 8) + start, data, count * 4);
-  GameGpuLoadShaderConstants(device_va, stage, start, data, count);
 }
 
 // ncaa: the engine's other GPU constant set [0x82468ED8](entry, data, register count): the constant's start register and
@@ -852,4 +859,15 @@ uint64_t NcaaEngineConstantGroups(u32 stage) {
   if (stage >= 2 || !REXCVAR_GET(ncaa_renut_engine_constants_inherited))
     return 0;
   return g_engine_constant_groups[stage].load(std::memory_order_relaxed);
+}
+
+void NcaaRestoreEngineMarks(u32 device_va, renut::gpu::d3d::Device *device) {
+  if (g_engine_marks_device.load(std::memory_order_relaxed) != device_va)
+    return;
+  for (u32 stage = 0; stage < 2; ++stage) {
+    if (const uint64_t marks = g_engine_marks[stage].load(std::memory_order_relaxed)) {
+      g_engine_marks[stage].fetch_and(~marks, std::memory_order_relaxed);
+      device->m_Pending[stage] = uint64_t(device->m_Pending[stage]) | marks;
+    }
+  }
 }
