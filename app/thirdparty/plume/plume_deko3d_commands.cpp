@@ -276,6 +276,9 @@ namespace plume {
         memset(ssboBoundStages, 0, sizeof(ssboBoundStages));
         graphicsBuffersDirty = true;
         boundVtxValid = 0;  // banjo-nx (2026-10-26)
+        appVtxValid = 0;  // nxcaa2014 (2026-12-04, zeroStreamAlias)
+        zeroStreamValid = false;
+        aliasedSlot = -1;
         if (Deko3DGetOptions().vtxStateChecked) {  // asura-nx
             boundVtxAttribCount = 0;
             boundVtxAttribValid = false;
@@ -956,6 +959,7 @@ namespace plume {
             return;
         flushDescriptorInvalidate();
         bindGraphicsBuffers();
+        bindZeroStream();  // nxcaa2014
         if (graphicsPipeline->boundTextures)
             bindTextures();
         flushBarriers();
@@ -986,6 +990,7 @@ namespace plume {
             return;
         flushDescriptorInvalidate();
         bindGraphicsBuffers();
+        bindZeroStream();  // nxcaa2014
         if (graphicsPipeline->boundTextures)
             bindTextures();
         flushBarriers();
@@ -1228,7 +1233,7 @@ namespace plume {
         const uint32_t n = std::min<uint32_t>(count, 16);
         for (uint32_t i = 0; i < n; i++) {
             eff[i] = base[i];
-            if ((drawVtxStrideMask >> i) & 1u)
+            if (((drawVtxStrideMask >> i) & 1u) && !(graphicsPipeline && int(i) == graphicsPipeline->zeroSlot))
                 eff[i].stride = drawVtxStride[i];
         }
         if (boundVtxBufStateValid && n == boundVtxBufStateCount &&
@@ -1403,6 +1408,14 @@ namespace plume {
     }
 
     void Deko3DCommandList::setVertexBuffers(uint32_t startSlot, const RenderVertexBufferView *views, uint32_t viewCount, const RenderInputSlot *inputSlots) {
+        // nxcaa2014 (2026-12-04, zeroStreamAlias): slot 16 (the zero stream) is kept for bindZeroStream
+        if (Deko3DGetOptions().zeroStreamAlias && startSlot <= 16 && startSlot + viewCount > 16) {
+            const RenderVertexBufferView &v = views[16 - startSlot];
+            const Deko3DBuffer *b = static_cast<const Deko3DBuffer *>(v.buffer.ref);
+            zeroStreamValid = b && b->block;
+            if (zeroStreamValid)
+                zeroStreamVtx = DkBufExtents{b->gpu + v.buffer.offset, std::max<uint32_t>(v.size, 4)};
+        }
         // The strides are the pipeline's (as the Vulkan back end, which ignores inputSlots); a missing buffer reads the
         // device's zero buffer, as Vulkan's null buffer. asura-nx (Deko3DOptions::vtxStateChecked): inputSlots' strides.
         const bool checked = Deko3DGetOptions().vtxStateChecked;
@@ -1424,9 +1437,15 @@ namespace plume {
         }
         // banjo-nx (2026-10-26, Unleashed-style step 2): only the slots whose range differs from the one this list bound
         // there last (runs of consecutive ones in one call).
+        for (uint32_t i = 0; i < count; i++) {  // nxcaa2014 (zeroStreamAlias): to put back after an alias
+            appVtx[startSlot + i] = extents[i];
+            appVtxValid |= 1u << (startSlot + i);
+        }
         if (!g_vtxDedupe) {
-            if (count)
+            if (count) {
                 dkCmdBufBindVtxBuffers(cmd, startSlot, extents, count);
+                boundVtxValid &= ~(((1u << count) - 1u) << startSlot);
+            }
             if (checked && graphicsPipeline && graphicsPipeline->vtxBufferCount)  // asura-nx
                 bindVtxBufferStateChecked(graphicsPipeline->vtxBuffers, graphicsPipeline->vtxBufferCount);
             return;
@@ -1451,6 +1470,30 @@ namespace plume {
         }
         if (checked && graphicsPipeline && graphicsPipeline->vtxBufferCount)  // asura-nx
             bindVtxBufferStateChecked(graphicsPipeline->vtxBuffers, graphicsPipeline->vtxBufferCount);
+    }
+
+    // nxcaa2014 (2026-12-04, Deko3DOptions::zeroStreamAlias): before a draw, the zero stream bound over the buffer index
+    // its pipeline reads it through, and the caller's own range put back on an index an earlier draw took that way.
+    void Deko3DCommandList::bindZeroStream() {
+        if (!Deko3DGetOptions().zeroStreamAlias)
+            return;
+        const int want = graphicsPipeline->zeroSlot;
+        const auto bind = [&](int slot, const DkBufExtents &e) {
+            if (((boundVtxValid >> slot) & 1) && boundVtx[slot].addr == e.addr && boundVtx[slot].size == e.size)
+                return;
+            dkCmdBufBindVtxBuffers(cmd, slot, &e, 1);
+            boundVtx[slot] = e;
+            boundVtxValid |= 1u << slot;
+        };
+        if (aliasedSlot >= 0 && aliasedSlot != want) {
+            if ((appVtxValid >> aliasedSlot) & 1)
+                bind(aliasedSlot, appVtx[aliasedSlot]);
+            aliasedSlot = -1;
+        }
+        if (want < 0)
+            return;
+        bind(want, zeroStreamValid ? zeroStreamVtx : DkBufExtents{device->zeroAddr, Deko3DDevice::ZeroSize});
+        aliasedSlot = int8_t(want);
     }
 
     // ViewportTransform registers (method 0x280 + 8 * viewport): ScaleY at +1, TranslateY at +4.

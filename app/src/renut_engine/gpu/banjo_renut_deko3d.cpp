@@ -30,6 +30,14 @@
 #include "renut_engine/gpu/guest/command_buffers.h"  // banjo-nx (2026-10-28): ReleaseSpareBuffersNow
 #include "renut_engine/gpu/shaders/shader_cache.h"  // banjo-nx (2026-10-22): the installed package's shader table
 
+// nxcaa2014 (2026-12-04): Deko3DOptions::zeroStreamAlias. NCAA 14's facemask cages (and any mesh whose declaration
+// leaves a shader input out) skin with weights the declaration does not provide: they read the zero stream's
+// (0, 0, 0, 1) on D3D12, and nothing on deko3d, so every vertex collapsed and the draw left no pixel.
+REXCVAR_DEFINE_BOOL(banjo_deko3d_zero_stream, true, "Banjo/Enhancements",
+                    "deko3d: a vertex shader input the vertex declaration does not provide reads the zero stream's "
+                    "value, as on D3D12 (NCAA 14's facemasks). false: as the base (the value never arrives). Read "
+                    "at start")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // asura-nx (v1.0.0): Deko3DOptions::vtxSlotBound. Off until checked: the attributes it makes constant read 0, where
 // the zero stream's defaults (keflings_renut_missing_input_w1: w = 1) were meant (they never reach deko3d either way).
 REXCVAR_DEFINE_BOOL(asura_deko3d_vtx_slot_bound, false, "Banjo/Enhancements",
@@ -823,6 +831,7 @@ void InstallShaderCache() {
   options.fastFirstCompile = Deko3DFastFirstCompileOn();  // port 56 (mk9-nx)
   options.asyncCacheReads = Deko3DAsyncCacheReadsOn();     // 2026-10-23
   options.vtxSlotBound = REXCVAR_GET(asura_deko3d_vtx_slot_bound);  // asura-nx
+  options.zeroStreamAlias = REXCVAR_GET(banjo_deko3d_zero_stream);  // nxcaa2014 (2026-12-04)
   options.userClipEnable = Deko3DUserClipEnable();  // renut-ultimate, from rr6-nx (2026-11-05)
   options.depthResolve = Deko3DDepthResolveOn();  // sasrt-nx (2026-10-21)
   options.depthResolveLazy = Deko3DDepthResolveLazyOn();  // renut-ultimate (2026-11-08)

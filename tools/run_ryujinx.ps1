@@ -5,7 +5,8 @@
 # nxcaa2014 (2026-12-03): this PC's emulator and this port's own data folder (system keys, bis and Config.json copied
 # from the emulator's portable folder; its game_root is a junction to the extracted disc), and the NRO of
 # app\out\<-Build> copied to its SD at each run. Also refuses to start while a compiler runs.
-param([int]$Seconds = 240, [string]$Name = "emu", [string]$Toml = "", [double]$MinCommitGB = 8, [string]$Build = "switch")
+param([int]$Seconds = 240, [string]$Name = "emu", [string]$Toml = "", [double]$MinCommitGB = 8, [string]$Build = "switch",
+      [int]$TitleCheck = 0, [int]$TitleFrom = 262, [int]$TitleTo = 278, [string]$Python = "python")
 $root = Split-Path -Parent $PSScriptRoot
 $ryu = "E:\ryujinx_deko3dauto\Ryujinx.exe"
 $data = "E:\ryujinx_deko3dauto\portable\sdcard\switch\NCAA14-NX\NCAA 2014"
@@ -63,7 +64,24 @@ $p = Start-Process -FilePath $ryu -ArgumentList @("-r", "`"$data`"", "`"$nro`"")
      -RedirectStandardOutput (Join-Path $out "ryujinx_stdout.txt") -RedirectStandardError (Join-Path $out "ryujinx_stderr.txt")
 Write-Output ("started Ryujinx pid {0} (free commit {1:N1} GB)" -f $p.Id, $freeCommit)
 $deadline = (Get-Date).AddSeconds($Seconds)
-while ((Get-Date) -lt $deadline -and -not $p.HasExited) { Start-Sleep -Seconds 3 }
+# nxcaa2014 (2026-12-04): -TitleCheck <s>: that long after the start, a run whose captures between -TitleFrom and -TitleTo
+# (app seconds) still show the title screen is stopped early with exit code 6 (tools/ncaa_title_check.py).
+$checkAt = if ($TitleCheck -gt 0) { $started.AddSeconds($TitleCheck) } else { $null }
+$stuck = $false
+while ((Get-Date) -lt $deadline -and -not $p.HasExited) {
+    Start-Sleep -Seconds 3
+    if ($checkAt -and (Get-Date) -ge $checkAt) {
+        $checkAt = $null
+        $tmp = Join-Path $out "title_check"
+        New-Item -ItemType Directory -Force $tmp | Out-Null
+        Get-ChildItem (Join-Path $sd "capturas") -Filter "captura_*.png" -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -ge $started } | Copy-Item -Destination $tmp -Force
+        & $Python (Join-Path $root "tools\ncaa_title_check.py") $tmp $TitleFrom $TitleTo
+        $stuck = ($LASTEXITCODE -eq 1)
+        Remove-Item -Recurse -Force $tmp
+        if ($stuck) { Write-Output "still on the title screen: stopping this run"; break }
+    }
+}
 if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Write-Output "stopped pid $($p.Id) after $Seconds s" }
 else { Write-Output "Ryujinx exited by itself (code $($p.ExitCode))" }
 Start-Sleep -Seconds 2
@@ -74,3 +92,4 @@ if ($Toml) { if (Test-Path $savedToml) { Copy-Item $savedToml $sdToml -Force; Re
 Get-ChildItem $sd -Filter "*.png" -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $started } |
     Move-Item -Destination $out -Force
 Get-ChildItem $out -Recurse | Select-Object FullName, Length
+if ($stuck) { exit 6 }

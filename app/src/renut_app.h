@@ -253,8 +253,19 @@ public:
         // next one's title screen taking any button (emulator runs emu6, emu7, emu9), so the drive starts empty.
         // ncaa_cache_drive_keep = true keeps it.
         if (!REXCVAR_GET(ncaa_cache_drive_keep)) {
-            std::filesystem::remove_all(folder, ec);
-            if (ec) REXLOG_WARN("[ncaa] cache: the last run's files could not all be removed: {}", ec.message());
+            // The console's first launch with this reported "I/O error" from std::filesystem::remove_all: the entries
+            // are listed first and removed from the deepest up, and each one that stays is named.
+            std::vector<std::filesystem::path> left;
+            for (std::filesystem::recursive_directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+                left.push_back(it->path());
+            int stayed = 0;
+            for (auto entry = left.rbegin(); entry != left.rend(); ++entry) {
+                std::error_code failed;
+                std::filesystem::remove(*entry, failed);
+                if (failed && ++stayed <= 8)
+                    REXLOG_WARN("[ncaa] cache: {} of the last run could not be removed: {}", entry->string(), failed.message());
+            }
+            REXLOG_INFO("[ncaa] cache: {} entries of the last run, {} could not be removed", left.size(), stayed);
         }
         std::filesystem::create_directories(folder, ec);
         auto device = std::make_unique<rex::filesystem::HostPathDevice>("\\Device\\NcaaCache", folder, false, true);

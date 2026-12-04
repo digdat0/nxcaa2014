@@ -460,6 +460,91 @@ the repo, `LOGS 12042026-0733`): boots, menus, an exhibition game, no crash.
   title took input afterwards (emu12, emu13). emu11 stayed at the title: its one START came before the prompt.
 - emu12 and emu13 played the Nike skills drills for some minutes (the first controlled play in the emulator), no GPU
   fault or critical line in emu12's log. Composite write-backs there include mip levels 0-3 of a 256x512 texture.
-- emu13 close-up (702 s): crimson jersey numbers and helmet facemasks draw; the numbers on the white practice backs
-  look faint, with no PC view of the drill to compare. No run of the earlier NRO reached this scene, so this is not a
-  before/after. The stadium field is not yet checked.
+- emu13 close-up (702 s): crimson jersey numbers draw; the helmet facemask bars are MISSING (only the chinstrap; an
+  earlier note here said they drew, which a zoom showed to be wrong). The numbers on the white practice backs look
+  faint; PC shows faint white-jersey numbers too. No run of the earlier NRO reached this scene, so this is not a
+  before/after.
+
+### Second console run (2026-12-04)
+
+NRO of commit 2628f510 (logs `LOGS 12042026-0848`; handheld, CPU 1785, GPU 921.6, memory 1600).
+
+- **User:** the black field is fixed (confirms the hand-over cause and `MaterialiseLocked`). Facemasks still missing.
+  The stadium crowd flickers strongly ("like light in a mirror"); the user also sees it in Ryujinx.
+- fps mostly 33-37 (range 15-60); render 10-16 ms; GPU 16-41 ms. DKSH cache loaded 581 variants; 100 compiles, 6 with
+  a draw waiting (2.7 s). Busiest threads: two guest threads about 60-67 %, render about 46 %, XMA about 13 %.
+- The cache: drive reported "could not all be removed: I/O error"; removal now goes entry by entry and names what stays.
+- **Facemask, PC side** (D3D12 capture of a quarterback close-up): the bars are painted by an ordinary opaque indexed
+  draw of 7080 indices (vs_c5ab1b2272004aff / ps_122d40ac9a02ba85; depth Less with write, cull back, blend off; PS
+  textures a 512x512 outline map and the 1024x1024 R32F shadow map). It is not an alpha-to-coverage draw.
+- **Title lock, still open:** two later emulator runs (emu11, emu14) never left the title, one with three STARTs while
+  "PRESS START" was up, so the leftover cache may not be the whole explanation. Not seen on the console. emu15 did
+  the same; emu16 (START held 0.6-1.5 s, pressed repeatedly) got through. Cause unknown.
+- **Facemask in the emulator:** the attract demo draws them (grey and white masks); the Nike skills drill does not
+  (emu13 and emu16, several helmets, close). The facemask pixel shader above always writes alpha 1, so texture alpha
+  cannot hide those bars. Neither console log shows a failed shader compile. The PC has not yet been captured in the
+  drill.
+- **RenderDoc on Ryujinx (Vulkan):** each host capture holds only presentation and UI work (about 48 actions); the
+  guest scene's draws are not in it, and consecutive captures repeat the same guest frame. For the draws of a Ryujinx
+  moment use `banjo_renut_diag_draw_log_s` / `_until_s` / `_every`; for flicker use `banjo_captura_rafaga`.
+
+### Facemask and title follow-up (2026-12-04)
+
+- **PC drill:** the D3D12 capture of the same Nike drill draws the ball carrier's facemask, so the loss is specific to
+  deko3d. The drill's mask pieces are two other shader pairs, vs_91669c69ae092a14 / ps_d81e24be3e080a93 (186 indices)
+  and vs_231a50e39edb7389 / ps_c421bcd41e14350a (576 indices, two vertex streams), with the depth, cull and blend state
+  of the jersey draws.
+- **Emulator draw log (emu17):** both pairs are issued in the scene pass at the same sizes (the 576-index mesh 21 times
+  a frame) with that state. The loss is after the draw call: shader, constants or vertex data.
+- **Reading the optimised GLSL** of vs_231a50 showed no difference in meaning from the unoptimised one. The mask pieces
+  take its rigid path (`v[154].x > 0`: one bone, chosen by that constant).
+- **Cache drive:** the entry-by-entry removal works in the emulator ("7 entries of the last run, 0 could not be
+  removed").
+- **Title lock:** about half of the emulator runs ignore Start for good, with the same timing as runs that pass; the
+  attract loop keeps running. `tools/run_ryujinx.ps1 -TitleCheck 335` stops such a run early (exit 6) so it can be
+  retried (`tools/ncaa_title_check.py`).
+- **Run length** (from emu20's captures, app seconds): boot logos to 57, LOADING 69-106, intro and attract demo to
+  230, title 242, Start accepted 246, main menu 267, Nike drill loading 317-375, tutorial 443, close shots of players
+  at about 577 and 634-647. Shorter drill run: `out/emu_tomls/drill_fast.toml` with
+  `-Seconds 620 -TitleCheck 300` (check window now 262-278; it reads emu19 as stuck and emu17 / emu20 as passed). It
+  drops a stray Start that opened the pause menu and presses A every 11 s in the drill. Not yet run.
+- **Shader experiments need no rebuild:** a version 1 `deko3d_glsl.bin` beside the NRO is read before the built-in one
+  (`banjo_renut_deko3d.cpp`, Open).
+- **Facemask experiment 2 (emu21):** the cage draw's pixel shader painted magenta without discard, its depth halved.
+  Small magenta clusters (about 35 pixels in a frame) show on the helmets of distant players; in emu17's draw log that
+  pixel shader is used by this draw only (134 of 134 lines). So the draw does reach the screen. This run's drill loaded
+  late (about 530 s) and showed no close view, so whether the whole cage rasterises, or only parts, is not yet known.
+  Next: the same package with a close view; then split pixel shader (discard, output) from depth.
+- **The intro can be skipped (emu22):** Start every 5 s while the first loading screen ends shows the title at about
+  93 s and the main menu at 112 s (before: 242 and 267 s). Presses from 131 s on were too late: the video had begun.
+  `out/emu_tomls/drill_fast.toml` now uses this, with `-Seconds 580 -TitleCheck 180 -TitleFrom 120 -TitleTo 155`.
+  emu23 confirmed it: drill at 256 s, close views from 300 s, whole run 580 s.
+- **Facemask experiment 2, close views (emu23):** the magenta cage draw is a solid patch about 13 px wide on a 44 px
+  helmet. The PC capture (`tools/rdc_screenbox.py`, event 570) puts the same draw's vertices in a 15 x 10 px box inside a
+  48 px helmet shell, so the emulator's geometry has the right size. The fault is in the pixel shader or the depth test.
+  Experiment 3 (emu24): depth unchanged, each discard of `ps_C421BCD41E14350A` painted its own colour (vertex kill
+  cyan, early alpha test yellow, late alpha test green, blend skip orange, surviving pixels blue). Result: no test
+  colour on any helmet.
+- **Correction: experiments 1-3 aimed at the wrong draw.** The PC snapshots had gone from event 552 straight to 570,
+  skipping 556 and 562. Saved after each draw (`out/rdc/drill3c`), the grey cage is added by **event 562**
+  (1200 indices, `vs_91D2ADDDEB7642F0` / `ps_DC1DCE1FD3E4D83D`); 570 (`vs_231A50` / `ps_C421`) adds only a small mouth
+  detail. The emulator issues 562's pair too (draw log, 134 lines). Experiment 4 (emu25): that pixel shader's
+  discards painted (vertex kill cyan, alpha test green, blend skip blue, survivors magenta), and its vertex shader
+  pulls depth halfway to the near plane in the right half of the screen only.
+- **Facemask cause found (2026-12-04):** experiment 4 left no pixel in any colour, in either half of the screen: the
+  cage never rasterised. PC event 562's vertex declaration has positions, normals, texture coordinates and blend
+  indices but **no blend weights**. On D3D12 the weights come from Renut's zero stream, (0, 0, 0, 1) with
+  `keflings_renut_missing_input_w1`, which skins the cage wholly to the bone in the fourth index. On deko3d that stream
+  is on vertex buffer 16, and deko3d has 0-15 only (the base's own note on `asura_deko3d_vtx_slot_bound`: the value
+  never arrives): all weights read 0 and every vertex collapses.
+- **Fix:** plume deko3d `zeroStreamAlias` (`banjo_deko3d_zero_stream`, default true): a pipeline that reads the zero
+  stream fetches it through the highest buffer index its layout leaves free, at stride 0; the command list binds the
+  stream's range there before the draw and puts the caller's range back afterwards. It applies to every draw with an
+  input its declaration lacks, so other meshes may change too (toward what D3D12 draws).
+- **Verified in the emulator (emu27):** the grey cages draw on close players in the Nike drill.
+- **Build trap:** a shader package restored by copying keeps its older date, and ninja then keeps the object built from
+  the newer experimental one (emu26 still had experiment 1's magenta sleeves). Touch
+  `app/out/renut_switch/deko3d_glsl_switch.cpp` after restoring a package. Experiments now go beside the NRO instead.
+- **Open: helmet colour.** Helmet shells look pale grey-pink in emu25 (before the fix) and emu27 (after it), deep
+  crimson in emu23 and emu26, which ran other versions of `ps_C421BCD41E14350A`. Not caused by the fix; cause unknown.
+

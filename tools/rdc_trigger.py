@@ -22,6 +22,10 @@ def say(*parts):
     log.flush()
 
 
+def now_after(start):
+    return time.time() - start
+
+
 def connect():
     ident = int(os.environ.get("RDC_IDENT", "0"))
     for _ in range(600):
@@ -48,7 +52,10 @@ try:
         start = time.time()
         pending = sorted(TIMES)
         taken = 0
-        while pending or taken < len(TIMES):
+        while pending or taken < len(TIMES) * FRAMES:
+            if not pending and now_after(start) > TIMES[-1] + 60:
+                say("gave up waiting for captures")
+                break
             now = time.time() - start
             if pending and now >= pending[0]:
                 say("trigger at", round(now, 1), "s")

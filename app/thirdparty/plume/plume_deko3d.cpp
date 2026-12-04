@@ -3321,6 +3321,21 @@ namespace plume {
         // (tools/deko3d_glsl.py renumbered them to fit uam's 16).
         const std::vector<uint32_t> &vin = stages[0] ? stages[0]->usage.vertexInputs : std::vector<uint32_t>();
         p->attribCount = uint32_t(vin.size());
+        // nxcaa2014 (2026-12-04, Deko3DOptions::zeroStreamAlias): the highest buffer index no element or slot of
+        // 0-15 takes, for the elements on 16 and above
+        int zeroAlias = -1;
+        if (Deko3DGetOptions().zeroStreamAlias) {
+            uint32_t taken = 0;
+            for (uint32_t e = 0; e < desc.inputElementsCount; e++)
+                if (desc.inputElements[e].slotIndex < 16)
+                    taken |= 1u << desc.inputElements[e].slotIndex;
+            for (uint32_t s = 0; s < desc.inputSlotsCount; s++)
+                if (desc.inputSlots[s].index < 16)
+                    taken |= 1u << desc.inputSlots[s].index;
+            for (int s = 15; s >= 0 && zeroAlias < 0; s--)
+                if (!((taken >> s) & 1u))
+                    zeroAlias = s;
+        }
         for (uint32_t a = 0; a < p->attribCount; a++) {
             DkVtxAttribState &st = p->attribs[a];
             memset(&st, 0, sizeof(st));
@@ -3344,6 +3359,10 @@ namespace plume {
                 }
                 st.isFixed = 0;
                 st.bufferId = el.slotIndex;
+                if (el.slotIndex >= 16 && zeroAlias >= 0) {
+                    st.bufferId = zeroAlias;
+                    p->zeroSlot = int8_t(zeroAlias);
+                }
                 st.offset = el.alignedByteOffset;
                 st.size = size;
                 st.type = type;
@@ -3360,6 +3379,11 @@ namespace plume {
             p->vtxBuffers[slot.index].stride = slot.stride;
             p->vtxBuffers[slot.index].divisor = slot.classification == RenderInputSlotClassification::PER_INSTANCE_DATA ? 1 : 0;
             p->vtxBufferCount = std::max(p->vtxBufferCount, slot.index + 1);
+        }
+        if (p->zeroSlot >= 0) {  // nxcaa2014: one value for every vertex
+            p->vtxBuffers[p->zeroSlot].stride = 0;
+            p->vtxBuffers[p->zeroSlot].divisor = 0;
+            p->vtxBufferCount = std::max(p->vtxBufferCount, uint32_t(p->zeroSlot) + 1);
         }
 
         uint64_t h = 0xcbf29ce484222325ull;

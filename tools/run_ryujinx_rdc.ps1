@@ -2,40 +2,45 @@
 # docs/deko3d-renderer.md section 12): RenderDoc 1.46's Vulkan layer enabled in Ryujinx's environment only
 # (VK_LAYER_PATH = the RenderDoc folder, ENABLE_VULKAN_RENDERDOC_CAPTURE = 1), and qrenderdoc running
 # tools/rdc_trigger.py, which connects to the target and takes captures -Times seconds after connecting.
-# The same rules as tools/run_ryujinx.ps1: no other Ryujinx running, free commit memory at least -MinCommitGB,
-# only the processes it started are stopped.
-#   powershell -File tools/run_ryujinx_rdc.ps1 -Seconds 420 -Name rdc1 -Toml out/x.toml -Times "330,345"
-param([int]$Seconds = 420, [string]$Name = "rdc", [string]$Toml = "", [string]$Times = "330", [double]$MinCommitGB = 8)
+# The same rules as tools/run_ryujinx.ps1: no other Ryujinx running, nothing compiling, free commit memory at least
+# -MinCommitGB, only the processes it started are stopped.
+# nxcaa2014 (2026-12-04): this PC's emulator, this port's data folder and NRO (as run_ryujinx.ps1).
+#   powershell -File tools/run_ryujinx_rdc.ps1 -Seconds 800 -Name rdc1 -Toml out/emu_tomls/game4.toml -Times "690,705"
+param([int]$Seconds = 420, [string]$Name = "rdc", [string]$Toml = "", [string]$Times = "330", [double]$MinCommitGB = 8,
+      [string]$Build = "switch", [int]$Frames = 1)
 $root = Split-Path -Parent $PSScriptRoot
-# renut-ultimate (2026-11-13): the RenderDoc folder from RENDERDOC_DIR, else banjo-nx's copy.
-$rdcDir = if ($env:RENDERDOC_DIR) { $env:RENDERDOC_DIR } else { "D:\Banjo kazooie port\tools\RenderDoc_1.46_64" }
-$ryu = "D:\New folder\Ryubing-src\ryubing\build\Ryujinx.exe"
-$data = "D:\New folder\ryu-data\katamari"
-$sd = Join-Path $data "sdcard\switch\katamari-nx"
-$nro = Join-Path $sd "katamari-nx.nro"
+# renut-ultimate (2026-11-13): the RenderDoc folder from RENDERDOC_DIR, else the one beside the ports.
+$rdcDir = if ($env:RENDERDOC_DIR) { $env:RENDERDOC_DIR } else { "E:\xbox360\RenderDoc_1.46_64" }
+$ryu = "E:\ryujinx_deko3dauto\Ryujinx.exe"
+$data = "E:\ryujinx_deko3dauto\portable\sdcard\switch\NCAA14-NX\NCAA 2014"
+$sd = Join-Path $data "sdcard\switch\nxcaa2014"
+$nro = Join-Path $sd "nxcaa2014.nro"
 $out = Join-Path $root "out\emu_runs\$Name"
 if (Get-Process -Name Ryujinx -ErrorAction SilentlyContinue) { Write-Output "a Ryujinx is running (another port's?): not starting"; exit 2 }
+if (Get-Process -Name cc1plus, cc1, lto1, clang-cl -ErrorAction SilentlyContinue) { Write-Output "a compiler is running: a run now would be starved, not starting"; exit 5 }
 $os = Get-CimInstance Win32_OperatingSystem
 $freeCommit = $os.FreeVirtualMemory / 1MB
 if ($freeCommit -lt $MinCommitGB) { Write-Output ("free commit memory {0:N1} GB < {1} GB: not starting" -f $freeCommit, $MinCommitGB); exit 3 }
+$built = Join-Path $root "app\out\$Build\renut.nro"
+if (-not (Test-Path $built)) { Write-Output "no NRO at $built"; exit 4 }
+Copy-Item $built $nro -Force
 # ilomilo-nx (2026-11-25; renut-ultimate port 291): the SD's own toml is saved and put back after the run.
-$sdToml = Join-Path $sd "katamari.toml"
-$savedToml = Join-Path $sd "katamari.toml.saved"
-if ($Toml) { if (Test-Path $sdToml) { Copy-Item $sdToml $savedToml -Force }; Copy-Item $Toml $sdToml -Force }
+$sdToml = Join-Path $sd "renut.toml"
+$savedToml = Join-Path $root "out\emu_sd_toml_saved.toml"
+if ($Toml) { if (Test-Path $sdToml) { Copy-Item $sdToml $savedToml -Force } else { Remove-Item $savedToml -ErrorAction SilentlyContinue }; Copy-Item $Toml $sdToml -Force }
 New-Item -ItemType Directory -Force $out | Out-Null
-$logs = Join-Path $sd "logs"
-if (Test-Path $logs) { Remove-Item -Recurse -Force $logs }
-$env:DOTNET_ROOT = "D:\New folder\dotnet10"
 # An explicit layer through VK_LAYER_PATH: it is enabled by VK_INSTANCE_LAYERS (ENABLE_VULKAN_RENDERDOC_CAPTURE alone only
 # acts on an implicit, registered layer: the first run's trigger found no target).
 $env:VK_LAYER_PATH = $rdcDir
 $env:VK_INSTANCE_LAYERS = "VK_LAYER_RENDERDOC_Capture"
 $env:ENABLE_VULKAN_RENDERDOC_CAPTURE = "1"
+$started = Get-Date
 $p = Start-Process -FilePath $ryu -ArgumentList @("-r", "`"$data`"", "`"$nro`"") -PassThru -WindowStyle Minimized `
      -RedirectStandardOutput (Join-Path $out "ryujinx_stdout.txt") -RedirectStandardError (Join-Path $out "ryujinx_stderr.txt")
 Remove-Item Env:\VK_LAYER_PATH, Env:\VK_INSTANCE_LAYERS, Env:\ENABLE_VULKAN_RENDERDOC_CAPTURE
 $env:RDC_OUT = $out
 $env:RDC_TIMES = $Times
+$env:RDC_FRAMES = "$Frames"
 $q = Start-Process -FilePath (Join-Path $rdcDir "qrenderdoc.exe") -ArgumentList @("--python", "`"$(Join-Path $root 'tools\rdc_trigger.py')`"") `
      -PassThru -WindowStyle Minimized
 Write-Output ("started Ryujinx pid {0} and qrenderdoc pid {1} (free commit {2:N1} GB)" -f $p.Id, $q.Id, $freeCommit)
@@ -44,8 +49,9 @@ while ((Get-Date) -lt $deadline -and -not $p.HasExited) { Start-Sleep -Seconds 2
 if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force; Write-Output "stopped Ryujinx pid $($p.Id) after $Seconds s" }
 Start-Sleep -Seconds 3
 if (-not $q.HasExited) { Stop-Process -Id $q.Id -Force; Write-Output "stopped qrenderdoc pid $($q.Id)" }
+if ($Toml) { if (Test-Path $savedToml) { Copy-Item $savedToml $sdToml -Force } else { Remove-Item $sdToml -ErrorAction SilentlyContinue } }
+$logs = Join-Path $sd "logs"
 if (Test-Path $logs) { Copy-Item -Recurse $logs (Join-Path $out "logs") -Force }
-if ($Toml) { if (Test-Path $savedToml) { Copy-Item $savedToml $sdToml -Force; Remove-Item $savedToml } else { Remove-Item $sdToml -ErrorAction SilentlyContinue } }
 $caps = Join-Path $sd "capturas"
-if (Test-Path $caps) { Get-ChildItem $caps -Filter *.png | Move-Item -Destination $out -Force -ErrorAction SilentlyContinue }
+if (Test-Path $caps) { Get-ChildItem $caps -Filter *.png | Where-Object { $_.LastWriteTime -ge $started } | Move-Item -Destination $out -Force -ErrorAction SilentlyContinue }
 Get-Content (Join-Path $out "trigger.txt") -ErrorAction SilentlyContinue

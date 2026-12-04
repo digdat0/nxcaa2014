@@ -424,6 +424,9 @@ namespace plume {
         uint32_t fetchedAttribs = 0;  // sasrt-nx (2026-11-08, Deko3DOptions::vsInputMask): the attribs that read a buffer
         DkVtxBufferState vtxBuffers[16]{};
         uint32_t vtxBufferCount = 0;
+        // nxcaa2014 (2026-12-04, Deko3DOptions::zeroStreamAlias): the buffer index (0-15) this pipeline reads the
+        // zero stream (a vertex element on slot 16 or above) through; -1: it reads none.
+        int8_t zeroSlot = -1;
         // banjo-nx (2026-10-21, Deko3DOptions::asyncVariants): the stages drawn with their shader's generic variant
         // while their own is compiled in the background: what to compile (Deko3DVariantRequest: the variant's key, the
         // shared text and its defines; not the shader object, which Renut's prebuild workers destroy when a batch is
@@ -531,6 +534,14 @@ namespace plume {
         // zero stream at every draw).
         DkBufExtents boundVtx[16]{};
         uint32_t boundVtxValid = 0;
+        // nxcaa2014 (2026-12-04, Deko3DOptions::zeroStreamAlias): the ranges setVertexBuffers was given (slots 0-15
+        // and the zero stream on 16), and the slot the zero stream is bound over now (-1: none).
+        DkBufExtents appVtx[16]{};
+        DkBufExtents zeroStreamVtx{};
+        uint32_t appVtxValid = 0;
+        bool zeroStreamValid = false;
+        int8_t aliasedSlot = -1;
+        void bindZeroStream();
         // asura-nx (Deko3DOptions::vtxStateChecked): the attribute and buffer state bound last, and the strides given.
         DkVtxAttribState boundVtxAttrib[32]{};
         uint32_t boundVtxAttribCount = 0;
@@ -1449,6 +1460,11 @@ namespace plume {
         // attribute when a pipeline is made. Off: its bufferId is 16 (DkVtxAttribState.bufferId is 5 bits), a stream
         // deko3d never configures, as before.
         bool vtxSlotBound = false;
+        // nxcaa2014 (2026-12-04; banjo_deko3d_zero_stream): a vertex element on slot 16 or above (Renut's zero
+        // stream, what a shader input the vertex declaration does not provide reads) is fetched through a buffer
+        // index in 0-15 the pipeline leaves free, bound to that stream's range at stride 0. Off: as before (the
+        // value never arrives).
+        bool zeroStreamAlias = false;
         // dmc_devil-nx (e3cbf45e, its #15 / #60 "blendWordsMask"; dmc_deko3d_blend_words_needed): a pipeline's blend group
         // writes a target's IndependentBlend registers again (blendWords) only when its alpha destination factor differs
         // from its colour one. deko3d 0.5.0 writes the colour destination factor into FuncAlphaDst; where the two are
