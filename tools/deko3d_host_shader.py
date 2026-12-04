@@ -10,6 +10,7 @@ GLSL size, DKSH size), the GLSL, the DKSH. The build tools come from tools/deko3
 """
 import argparse
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -19,6 +20,48 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deko3d_glsl  # noqa: E402
 
 STAGES = {'vs': ('vert', 0), 'gs': ('geom', 3), 'ps': ('frag', 4), 'cs': ('comp', 5)}
+
+
+def split_args(text):
+    """The top-level comma-separated parts of a GLSL argument list."""
+    out, depth, cur = [], 0, ''
+    for ch in text:
+        depth += (ch in '([') - (ch in ')]')
+        if ch == ',' and depth == 0:
+            out.append(cur.strip())
+            cur = ''
+        else:
+            cur += ch
+    out.append(cur.strip())
+    return out
+
+
+def lower_array_copies(glsl):
+    """nxcaa2014 (2026-12-04): a geometry shader uam cannot allocate registers for. Some SPIRV-Cross builds (the one
+    RenderDoc ships) copy each input vertex's arrays into local temporaries at the top of main (rectangle_list_gs:
+    three vertices of 16 + 3 + 2 vec4; uam: "Error compiling program: -4"). The inputs are read-only, so each use of a
+    copy reads the input itself, and an output array built with a constructor is written element by element."""
+    copies, kept = {}, []
+    decl = re.compile(r'^\s*vec4 (_\d+)\[(\d+)\] = vec4\[\]\((.*)\);$')
+    for line in glsl.split('\n'):
+        m = decl.match(line)
+        if m:
+            args = split_args(m.group(3))
+            first = re.match(r'^(in_var_\w+\[\d+u\])\[0u\]$', args[0])
+            if first and args == [f'{first.group(1)}[{i}u]' for i in range(int(m.group(2)))]:
+                copies[m.group(1)] = first.group(1)
+                continue
+        kept.append(line)
+    out = []
+    ctor = re.compile(r'^(\s*)(out_var_\w+) = vec4\[\]\((.*)\);$')
+    for line in kept:
+        line = re.sub(r'\b_\d+\b', lambda m: copies.get(m.group(0), m.group(0)), line)
+        m = ctor.match(line)
+        if m:
+            out += [f'{m.group(1)}{m.group(2)}[{i}] = {a};' for i, a in enumerate(split_args(m.group(3)))]
+        else:
+            out.append(line)
+    return '\n'.join(out)
 
 
 def main():
@@ -51,6 +94,11 @@ def main():
         with open(glsl_path, 'w', encoding='utf-8', newline='\n') as f:
             f.write(glsl)
         r = subprocess.run([a.uam, '-s', stage_name, '-o', dksh, glsl_path], capture_output=True, text=True)
+        if r.returncode != 0 and stage_name == 'geom' and lower_array_copies(glsl) != glsl:
+            glsl = lower_array_copies(glsl)  # only for a shader uam refused: the others stay as SPIRV-Cross wrote them
+            with open(glsl_path, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(glsl)
+            r = subprocess.run([a.uam, '-s', stage_name, '-o', dksh, glsl_path], capture_output=True, text=True)
         if r.returncode != 0 or not os.path.isfile(dksh):
             sys.exit(f'deko3d_host_shader: uam failed for {a.src}:\n{r.stdout}{r.stderr}')
         warnings = [l for l in (r.stdout + r.stderr).split('\n') if 'warning' in l.lower()]
