@@ -263,7 +263,7 @@ With the memory fix, menus and overlays drew, but stadium, field and players did
   top-left corner of host level 0.
 - **Fix:** every level resolved inside the composite function is read back right after its resolve, from the corner of
   host level 0, into that level's place in guest memory (packed mip tail included).
-- **After it** (PC, Vulkan, run `r_mipfix2`): the field is green to the far end zone, and the home jerseys draw
+- **After it** (PC, D3D12, run `r_mipfix2`): the field is green to the far end zone, and the home jerseys draw
   crimson in the intro close-up.
 
 ### Missing players: engine-owned constants in command buffers (2026-12-03)
@@ -280,7 +280,7 @@ With the memory fix, menus and overlays drew, but stadium, field and players did
   replays inherit them (`hooks/state.cpp`, `hooks/device.cpp`). A D3D constant set inside the recording still marks
   its own groups. Key `ncaa_renut_engine_constants_inherited` (default on). Inferred, not read from D3D: that the
   console's D3D holds these registers as GPU-owned.
-- **After it** (PC, Vulkan, run `r_own`): players draw in gameplay and the stadium video screens show the game.
+- **After it** (PC, D3D12, run `r_own`): players draw in gameplay and the stadium video screens show the game.
 
 ### Delta layout guard: the engine's constants lose their marks (2026-12-03)
 
@@ -291,11 +291,24 @@ With the memory fix, menus and overlays drew, but stadium, field and players did
   (`NcaaRestoreEngineMarks`, `hooks/state.cpp`, called from `CaptureDelta`). The layout in `d3d.h` was right.
 - **After it** (run `r_guard3`): "1024 clean looks (122273 marked groups, 36537 changed, every change marked)".
 
-### Still wrong on PC with Renut (2026-12-03)
+### Scorebug: the D3D12 layer's stencil reference was always 0 (2026-12-03)
 
-- Some scorebug digits are garbage and the visiting team's half of the scorebug is blank.
-- In the overhead play-call view parts of the stadium were white (pixels nothing draws); the run after the player fix
-  did not show it. To confirm.
+- **Seen:** the visiting team's half of the scorebug was blank, stray digit strips hung below it, and menu panels
+  overlapped.
+- **Found in a capture:** the HUD clips with stencil masks, and every masked draw had reference 0 on a buffer cleared
+  to 0, although the game sets references 1, 3, 7, 15 and 255.
+- **Cause (not game-specific, for the Step 11 handoff):** `plume_d3d12.cpp` never assigned the graphics pipeline's
+  `stencilRef` from `desc.stencilReference`. Vulkan and deko3d take it from the description, so the Switch was not
+  affected.
+- **Fix:** that one assignment. **After it** (run `r_hud`): both teams, score, quarter, clock and down draw.
+
+Runs before this note that name no backend used D3D12 (`renut_gpu_backend`'s default); some earlier text here and in the
+progress log calls them Vulkan.
+
+### Still to check on PC (2026-12-03)
+
+- The overhead play-call view once showed white stadium areas; the runs after the player fix did not. To confirm.
+- A Vulkan run since these fixes.
 
 RenderDoc on this PC (GeForce GTX 660 Ti, RenderDoc 1.46): under its Vulkan layer the game loses the device a few
 seconds after boot and the captures do not replay (the same run without RenderDoc has no loss), so captures are taken
