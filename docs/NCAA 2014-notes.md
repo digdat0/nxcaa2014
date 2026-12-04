@@ -545,6 +545,18 @@ NRO of commit 2628f510 (logs `LOGS 12042026-0848`; handheld, CPU 1785, GPU 921.6
 - **Build trap:** a shader package restored by copying keeps its older date, and ninja then keeps the object built from
   the newer experimental one (emu26 still had experiment 1's magenta sleeves). Touch
   `app/out/renut_switch/deko3d_glsl_switch.cpp` after restoring a package. Experiments now go beside the NRO instead.
-- **Open: helmet colour.** Helmet shells look pale grey-pink in emu25 (before the fix) and emu27 (after it), deep
-  crimson in emu23 and emu26, which ran other versions of `ps_C421BCD41E14350A`. Not caused by the fix; cause unknown.
+- **Crowd flicker, first look (2026-12-04):** the attract demo's football footage is pre-rendered video, not the game
+  drawing a stadium: D3D12 captures of those moments (`out/pc_runs/crowd_pcrdc`) have 35 actions and 21 draws, whole
+  scenes included. (So the facemasks "drawn in the attract demo" above were video too.) A crowd seen flickering there
+  is the footage or its decoding. In 90-frame recordings on the emulator the sharp stadium shot is dense one-pixel
+  detail that changes strongly whenever the camera moves; stills look like the PC's. Not yet examined: the live crowd
+  in an Exhibition game (the older PC script in `out/pc_runs/exh2` reaches a stadium at about 150-230 s). Waiting for
+  the user to say where the console flicker was seen.
+- **Open: helmet colour, intermittent.** In some emulator runs the helmet shells look pale grey-pink (emu24, emu25,
+  emu27), in others deep crimson like the PC (emu20, emu21, emu23, emu26, emu28, rdc_helm). It lasts the whole run.
+  Not caused by the facemask fix. The shader packages do not decide it: emu28 (only `vs_231A50E39EDB7389`
+  unoptimised) was crimson and seemed to point at that shader, but rdc_helm, the same NRO and package as the pale
+  emu27, was crimson too. The logs of pale and crimson runs show no message that separates them. Guess, not tested:
+  something built once at load (a reflection map) differs from run to run. Not reported from the console. To
+  continue: capture or draw-log a run that is pale.
 
