@@ -423,6 +423,53 @@ void ReleaseChunk(const Chunk& c) {
     free(c.backing);
 }
 
+/*
+ * nxcaa2014 (2026-12-04): the generated code forms a D-form address as base + zext(register) + displacement in 64 bits
+ * (dform_disp_split), so a negative displacement from a null pointer lands below the window, where the 360 (and the PC
+ * build's 32-bit form) wraps to the top of the address space, which reads. NCAA Football 14 does it at boot:
+ * sub_8247E128 reads the last element of an empty array (lwz r9,-4(r9) with r9 = 0) and ignores what it gets. So the
+ * 64 KB below the window (every D-form displacement) are mapped, zeroed.
+ */
+constexpr size_t kBelowSize = 0x10000;
+void* g_below_backing = nullptr;
+void* g_below_shadow = nullptr;
+
+void MapBelowBase(State& s) {
+    void* backing = memalign(kPageSize, kBelowSize);
+    if (!backing) return;
+    memset(backing, 0, kBelowSize);
+    virtmemLock();
+    void* shadow = virtmemFindCodeMemory(kBelowSize, kPageSize);
+    Result rc = shadow ? svcMapProcessCodeMemory(Proc(), reinterpret_cast<u64>(shadow),
+                                                 reinterpret_cast<u64>(backing), kBelowSize)
+                       : 0;
+    virtmemUnlock();
+    if (!shadow || R_FAILED(rc)) {
+        free(backing);
+        return;
+    }
+    rc = svcSetProcessMemoryPermission(Proc(), reinterpret_cast<u64>(shadow), kBelowSize, Perm_Rw);
+    if (R_SUCCEEDED(rc))
+        rc = svcMapProcessMemory(s.base - kBelowSize, Proc(), reinterpret_cast<u64>(shadow), kBelowSize);
+    if (R_FAILED(rc)) {
+        svcUnmapProcessCodeMemory(Proc(), reinterpret_cast<u64>(shadow), reinterpret_cast<u64>(backing), kBelowSize);
+        free(backing);
+        s.last_result = rc;
+        return;
+    }
+    g_below_backing = backing;
+    g_below_shadow = shadow;
+}
+
+void UnmapBelowBase(State& s) {
+    if (!g_below_backing) return;
+    svcUnmapProcessMemory(s.base - kBelowSize, Proc(), reinterpret_cast<u64>(g_below_shadow), kBelowSize);
+    svcUnmapProcessCodeMemory(Proc(), reinterpret_cast<u64>(g_below_shadow), reinterpret_cast<u64>(g_below_backing),
+                              kBelowSize);
+    free(g_below_backing);
+    g_below_backing = g_below_shadow = nullptr;
+}
+
 }  // namespace
 
 extern "C" {
@@ -441,16 +488,19 @@ uint8_t* RexGmInit(size_t size) {
     virtmemLock();
     {
         const size_t extra = g_window_blocks ? kBlockSize : 0;
-        const uintptr_t found = reinterpret_cast<uintptr_t>(virtmemFindAslr(size + extra, kBlockSize));
-        if (found) s.base = reinterpret_cast<uint8_t*>(g_window_blocks ? AlignUp(found, kBlockSize) : found);
+        const uintptr_t found =
+            reinterpret_cast<uintptr_t>(virtmemFindAslr(size + extra + kBlockSize, kBlockSize));
+        if (found)  // nxcaa2014: kBlockSize in front of the window, for MapBelowBase
+            s.base = reinterpret_cast<uint8_t*>(g_window_blocks ? AlignUp(found, kBlockSize) : found) + kBlockSize;
     }
-    if (s.base) s.reservation = virtmemAddReservation(s.base, size);
+    if (s.base) s.reservation = virtmemAddReservation(s.base - kBlockSize, size + kBlockSize);
     virtmemUnlock();
 
     if (!s.base || !s.reservation) {
         s.base = nullptr;
         return nullptr;
     }
+    MapBelowBase(s);
     s.size = size;
     g_size_fast.store(size, std::memory_order_release);
     g_base_fast.store(s.base, std::memory_order_release);
@@ -470,6 +520,7 @@ void RexGmShutdown(void) {
     s.protection.clear();
     s.committed = 0;
     s.mapped = 0;
+    if (s.base) UnmapBelowBase(s);  // nxcaa2014
 
     if (s.reservation) {
         virtmemLock();

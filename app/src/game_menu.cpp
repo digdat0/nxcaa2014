@@ -54,6 +54,10 @@ REXCVAR_DEFINE_STRING(menu_font, "System", "UI",
                       "Roboto, Karla or Cousine. The menu changes it at once (the ImGui drawer's RequestFontRebuild)");
 // Port 180 (the user, 2026-11-18: the black background's opacity as an option, in the toml and in the menu under the
 // font and the colour): the window's black, read at every frame.
+REXCVAR_DEFINE_BOOL(menu_console_fonts, true, "UI",
+                    "nxcaa2014 (2026-12-04), Switch: the menu may use the console's shared fonts (System, and the merged "
+                    "Cyrillic and CJK glyphs). false: never asks for them, the NRO's own fonts only (an emulator with no "
+                    "firmware installed stops the program at the request)");
 REXCVAR_DEFINE_INT32(menu_background_opacity, 80, "UI",
                      "The game menu's black background, in percent opaque: 0 (the game shows through) to 100; 80 by "
                      "default (the user's choice; the menu's first look was 97). The menu changes it at once");
@@ -616,8 +620,10 @@ void AddGameMenuFonts(ImFontAtlas* atlas) {
     sizes[0] = 20.0f, sizes[1] = 30.0f, sizes[2] = 17.0f, sizes[3] = 25.0f;
   }
 #if REX_PLATFORM_SWITCH
-  plInitialize(0 /* PlServiceType_User */);  // for the shared fonts (System, and the merged ones)
-  if (!data) {  // System (the default): the console's shared font
+  const bool console_fonts = REXCVAR_GET(menu_console_fonts);
+  if (console_fonts)
+    plInitialize(0 /* PlServiceType_User */);  // for the shared fonts (System, and the merged ones)
+  if (!data && console_fonts) {  // System (the default): the console's shared font
     BlurPlFontData font{};
     if (plGetSharedFontByType(&font, 0 /* PlSharedFontType_Standard */) == 0 && font.address && font.size) {
       data = font.address;
@@ -638,7 +644,8 @@ void AddGameMenuFonts(ImFontAtlas* atlas) {
 #if REX_PLATFORM_SWITCH
     for (int type : {0 /* Standard */, 4 /* KO */, 1 /* ChineseSimplified */, 3 /* ChineseTraditional */}) {
       BlurPlFontData shared{};
-      if (plGetSharedFontByType(&shared, type) != 0 || !shared.address || !shared.size || shared.address == data)
+      if (!console_fonts || plGetSharedFontByType(&shared, type) != 0 || !shared.address || !shared.size ||
+          shared.address == data)
         continue;
       ImFontConfig merge = config;
       merge.MergeMode = true;
