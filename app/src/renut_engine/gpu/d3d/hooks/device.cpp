@@ -62,6 +62,8 @@
 
 #include <rex/cvar.h>
 
+uint64_t NcaaEngineConstantGroups(uint32_t stage);  // ncaa: hooks/state.cpp
+
 // banjo-nx (2026-10-20, from sa2-nx): the SDK's Switch core layout (sdk/src/system/xthread.cpp).
 extern "C" uint32_t RexSetGuestThreadCoreLayout(int main_core, uint32_t others_mask, int others_preferred);
 void renutFrameLimit();  // katamari_keys.cpp: the player's frame_cap
@@ -860,8 +862,11 @@ u32 D3DDevice_BeginCommandBuffer_hook(u32 device_va, u32 command_buffer, u32 fla
   // not inherit.
   std::memset(d.bytes + native::off::TextureFetch, 0, 0x300);
   d.TouchRange(native::off::TextureFetch, 0x300);  // banjo-nx (2026-10-26, banjo_renut_tags)
+  // ncaa: not the float constants the engine owns (loaded into the running device, never through D3D here): marking
+  // them would put the recording device's blank ones over them at every replay. A D3D set in the recording marks its
+  // own groups again.
   for (u32 i = 0; i < 5; ++i)
-    d.SetPending(i, ~u64(own[i]));
+    d.SetPending(i, ~u64(own[i]) & ~(i < 2 ? ::NcaaEngineConstantGroups(i) : 0ull));
   static uint32_t begin_logged = 0;  // halo3-nx (2026-11-03): what this game's recordings inherit
   if (begin_logged < 8) {
     ++begin_logged;

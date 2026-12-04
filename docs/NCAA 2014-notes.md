@@ -266,12 +266,25 @@ With the memory fix, menus and overlays drew, but stadium, field and players did
 - **After it** (PC, Vulkan, run `r_mipfix2`): the field is green to the far end zone, and the home jerseys draw
   crimson in the intro close-up.
 
+### Missing players: engine-owned constants in command buffers (2026-12-03)
+
+- **Seen:** in the normal gameplay camera only shadows and markers drew where the field players stand. In a capture
+  about 900 draws of the scene pass put every vertex at `(0,0,0,0)`: bones (`c0`-`c151`) and camera (`c156`-`c159`)
+  were zero.
+- **Found with temporary logging:** every draw replayed from a command buffer had a blank camera, marked as set by the
+  recording. The engine loads these constants only on the running device (`0x82468FA0`, never while recording).
+- **Cause:** BeginCommandBuffer with no inherit tags marks every float constant group pending, so Renut treats the
+  recording device's blank ones as the buffer's own and puts them over the running device's at each replay. On the
+  console D3D leaves the engine's registers alone.
+- **Fix:** the groups set through the engine's two setters are remembered and left unmarked at BeginCommandBuffer, so
+  replays inherit them (`hooks/state.cpp`, `hooks/device.cpp`). A D3D constant set inside the recording still marks
+  its own groups. Key `ncaa_renut_engine_constants_inherited` (default on). Inferred, not read from D3D: that the
+  console's D3D holds these registers as GPU-owned.
+- **After it** (PC, Vulkan, run `r_own`): players draw in gameplay and the stadium video screens show the game.
+
 ### Still wrong on PC with Renut (2026-12-03)
 
-- Players on the field are missing in the normal gameplay camera (shadows and star markers draw; close-ups and
-  sideline players draw). The earlier runs show the same, partly hidden by the black field. Next.
-- Stadium video screens differ from the emulated GPU; some scorebug digits are garbage; the visiting team's half of
-  the scorebug is blank.
+- Some scorebug digits are garbage and the visiting team's half of the scorebug is blank.
 - In the overhead play-call view parts of the stadium are white: pixels nothing draws.
 - The log has `[error] delta layout guard: float constant groups changed with no dirty mark (vertex ...0800)`. It must
   be explained and fixed before the CG-13 and snapshot censuses.

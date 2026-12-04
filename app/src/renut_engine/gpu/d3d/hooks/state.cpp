@@ -22,6 +22,7 @@
 #include "renut_engine/gpu/render/surfaces.h"  // blur-nx (2026-11-10, port 76; its key 215): NoteSurfaceHeader
 #include "renut_engine/gpu/backend/queued.h"  // dmc_devil-nx: FlushDeferredVertices (D3DDevice_EndIndexedVertices_hook)
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 
@@ -241,6 +242,9 @@ void D3DDevice_SetPixelShaderConstantI_hook(u32 device, u32 start, mapped_u32 da
 // device here, at the call (the GPU reads them when it runs the packet), and marked as a set constant is.
 REX_IMPORT(__imp__sub_82468FA0, GameGpuLoadShaderConstants, void(u32, u32, u32, u32, u32));
 
+// ncaa: the float constant groups the engine has set through these two setters (bit 63 - group, per stage).
+static std::atomic<uint64_t> g_engine_constant_groups[2];
+
 // 'dwords' of guest data into the device's float constants from register 'first' on (0-255 vertex, 256-511 pixel),
 // marked dirty by group of four registers.
 static void LoadDeviceConstants(u32 device_va, u32 first, u32 data, u32 dwords) {
@@ -255,8 +259,10 @@ static void LoadDeviceConstants(u32 device_va, u32 first, u32 data, u32 dwords) 
   for (u32 reg = first; reg <= last; ++reg)
     mask[reg >> 8] |= uint64_t(1) << (63 - ((reg & 255) >> 2));
   for (u32 stage = 0; stage < 2; ++stage) {
-    if (mask[stage])
+    if (mask[stage]) {
       device->m_Pending[stage] = uint64_t(device->m_Pending[stage]) | mask[stage];
+      g_engine_constant_groups[stage].fetch_or(mask[stage], std::memory_order_relaxed);
+    }
   }
 }
 
@@ -835,3 +841,15 @@ BANJO_RENUT_HOOK(sub_82497418, GetSamplerStateHook<16>);  // ncaa: Katamari sub_
 BANJO_RENUT_HOOK(sub_82497470, GetSamplerStateHook<17>);  // ncaa: Katamari sub_824DDE10; TABLE,PAC | D3DDevice_GetSamplerState_VGradientExpBias  // katamari-nx: N&B sub_82636D70, sampler state 17 getter (state tables, this game index 17)
 BANJO_RENUT_HOOK(sub_824974C8, GetSamplerStateHook<18>);  // ncaa: Katamari sub_824DDE68; TABLE,PAC | D3DDevice_GetSamplerState_WhiteBorderColorW  // katamari-nx: N&B sub_82636DC8, sampler state 18 getter (state tables, this game index 18)
 BANJO_RENUT_HOOK(sub_82497528, GetSamplerStateHook<19>);  // ncaa: Katamari sub_824DDEC8; TABLE,PAC | D3DDevice_GetSamplerState_PointBorderEnable  // katamari-nx: N&B sub_82636E28, sampler state 19 getter (state tables, this game index 19)
+
+// ncaa: see g_engine_constant_groups.
+REXCVAR_DEFINE_BOOL(ncaa_renut_engine_constants_inherited, true, "NCAA",
+                    "A command buffer's replay takes the float constants the engine sets itself (bones, camera matrices) "
+                    "from the running device, unless the recording sets them through D3D. Off: from the recording, where "
+                    "they are blank, and the players are not drawn");
+
+uint64_t NcaaEngineConstantGroups(u32 stage) {
+  if (stage >= 2 || !REXCVAR_GET(ncaa_renut_engine_constants_inherited))
+    return 0;
+  return g_engine_constant_groups[stage].load(std::memory_order_relaxed);
+}
