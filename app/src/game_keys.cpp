@@ -34,6 +34,10 @@ REXCVAR_DEFINE_BOOL(banjo_native_xaudio_src_verify, false, "Game/Not built", "Ve
 REXCVAR_DEFINE_BOOL(disable_msaa, false, "Game/Graphics",
                     "Not read in this port (N&B's key): msaa_level sets the samples (4, 2 or 1)");
 
+// ncaa: the game's utility drive (renut_app.h, MountCacheDrive).
+REXCVAR_DEFINE_BOOL(ncaa_cache_drive, true, "NCAA",
+                    "Mount cache: (the console's utility drive) as a writable folder under the cache root");
+
 // The frame cap (renut_engine/frameHooks.cpp's limiter, not built here because of its N&B hooks).
 REXCVAR_DEFINE_STRING(frame_cap, "Off", "Game/Performance",
                       "Frame rate cap: Off (the game's own, uncapped as on the Xbox 360) or a number of frames a second")

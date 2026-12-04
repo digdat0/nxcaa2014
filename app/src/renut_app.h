@@ -2,6 +2,9 @@
 #include "profiler/banjo_pc_profiler.h"
 #include "banjo_pgo.h"
 #include <rex/filesystem.h>
+#include <rex/filesystem/devices/host_path_device.h>  // ncaa: the cache: drive (MountCacheDrive)
+#include <rex/filesystem/vfs.h>
+#include <rex/runtime.h>
 #include <rex/platform.h>
 #include <rex/rex_app.h>
 #include "renut_engine/overlays/fps_overlay_dialog.h"
@@ -48,6 +51,7 @@ void Enable();  // blur-nx (2026-11-17, #220; renut-ultimate port 151): src/blur
 #include <functional>
 #include <string>
 
+REXCVAR_DECLARE(bool, ncaa_cache_drive);  // game_keys.cpp
 REXCVAR_DECLARE(bool, banjo_show_fps);  // banjo-nx (2026-10-21): profiler/profiler.cpp
 // S4ep2-XBLA-nx (s4ep2_frame_capture, s4ep2_capture_combo): the frame captures' request (render/draw.cpp) and the
 // Switch input driver's L3 + R3 hook (sdk/src/input/switch/switch_input_driver.cpp).
@@ -237,8 +241,27 @@ public:
     void StartRenutRenderer() {}
 #endif
 
+    // ncaa (2026-12-03): the game writes to the console's utility drive (cache:\xml, tempxml, highlight, video,
+    // mcache) and the SDK mounts none: a writable folder under the cache root is that drive. Its own mount path, since
+    // the SDK's NullDevice on \Device\Harddisk0 would answer anything below it. ncaa_cache_drive = false leaves it out.
+    void MountCacheDrive() {
+        if (!REXCVAR_GET(ncaa_cache_drive) || cache_root().empty()) return;
+        const auto folder = cache_root() / "utility";
+        std::error_code ec;
+        std::filesystem::create_directories(folder, ec);
+        auto device = std::make_unique<rex::filesystem::HostPathDevice>("\\Device\\NcaaCache", folder, false, true);
+        auto* fs = runtime()->file_system();
+        if (!device->Initialize() || !fs->RegisterDevice(std::move(device)) ||
+            !fs->RegisterSymbolicLink("cache:", "\\Device\\NcaaCache")) {
+            REXLOG_ERROR("[ncaa] cache: could not be mounted at {}", folder.string());
+            return;
+        }
+        REXLOG_INFO("[ncaa] cache: mounted at {}", folder.string());
+    }
+
     void OnPostSetup() override {
         REXLOG_INFO("[build] {}", RexAppBuildStamp());  // port 193 (TFU-nx's): ties this log to its build
+        MountCacheDrive();
         // blur-nx (2026-11-17, #220; renut-ultimate port 151): the small-block arena, blur_small_alloc_mb (32 MB by
         // default, Blur's size; 0 in a game's toml turns it off). Before the DLC install, as Blur has it.
         blur::small_alloc::Enable();
@@ -305,12 +328,12 @@ public:
     }
 
     // A game_root folder next to the executable is used when no path was given.
-    // On the Switch that is sdmc:/switch/katamari-nx/game_root (the extracted disc).
+    // On the Switch that is sdmc:/switch/nxcaa2014/game_root (the extracted disc).
     void OnConfigurePaths(rex::PathConfig& paths) override {
 #if defined(KATAMARI_BUILTIN_CONFIG)
         // The player's settings file. Not renut.toml: the test builds' full one, left on an SD card, would override
         // every built-in setting.
-        paths.config_path = rex::filesystem::GetExecutableFolder() / "katamari.toml";
+        paths.config_path = rex::filesystem::GetExecutableFolder() / "nxcaa2014.toml";
 #endif
         if (paths.game_data_root.empty()) {
             const auto folder = rex::filesystem::GetExecutableFolder();

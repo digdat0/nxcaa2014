@@ -15,7 +15,8 @@
 param([switch]$NoCentroid)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$py = "C:\Python314\python.exe"
+# NCAA 2014-nx: this machine's Python (as tools/pc_env.bat); PYTHON_DIR can be set beforehand.
+$py = Join-Path $(if ($env:PYTHON_DIR) { $env:PYTHON_DIR } else { "$env:LOCALAPPDATA\Programs\Python\Python315" }) "python.exe"
 $exe = Join-Path $root "app\out\pc\xenos_recomp\build\XenosRecomp\XenosRecomp.exe"
 $common = Join-Path $root "app\thirdparty\reblue-XenosRecomp\XenosRecomp\shader_common.h"
 $dump = Join-Path $root "out\renut_shader_dump"

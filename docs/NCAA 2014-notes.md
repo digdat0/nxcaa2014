@@ -98,7 +98,8 @@ offsets (`renut_engine/gpu`), and older base sources (hot-copy and native-render
   missing in the team names on team select (in two other runs also in menu labels), the field drawn black in play,
   and a blank white panel on the skills trainer's first screen.
 - Log, not fatal: the `cache:` drive is not mounted (`cache:\`, `xml`, `tempxml`, `highlight`, `video`, `mcache`;
-  the SDK leaves it so on purpose; watch it if a mode needs it); files the game probes that the disc does not have
+  the SDK leaves it so on purpose; mounted by the app since, see "The `cache:` drive"); files the game probes that
+  the disc does not have
   (`d:\data\common\debugmanager.ini`, `d:\albama_both_clusterplayer_big.ast` and similar,
   `d:\pchat\dynamicbanks_hdr.ast`); stubs `EtxProducerRegister`, `XamBackgroundDownloadGetMode`,
   `XFileFsDeviceInformation`, `IoDismountVolumeByFileHandle`.
@@ -340,3 +341,43 @@ prompt, which blocks the capture script: opted out in `%APPDATA%\qrenderdoc\UI.c
 `tools/pc_env.bat` expected VS 18 Build Tools, `C:\Python314` and MSYS2 clang64. Here: VS 2026 Build Tools installed
 for this port (winget), LLVM 23.1.5 (`C:\Program Files\LLVM`), Python 3.15.2 with `xxhash` 4.1.0 and `Pillow` 13.0.0
 installed for it (Python 3.10, the default, cannot run the base's tools).
+
+## The `cache:` drive (2026-12-03)
+
+The game writes to the console's utility drive (`cache:\xml`, `tempxml\play00001.xml`, `highlight`, `video`,
+`mcache`) and the SDK mounts none, so every one failed. The app now mounts a writable folder, `utility` under the
+cache root, as `cache:` before the game starts (`renut_app.h`, `MountCacheDrive`; key `ncaa_cache_drive`, default
+true). It has its own mount path: the SDK's `NullDevice` on `\Device\Harddisk0` is registered first and would answer
+any path below it. Not yet run.
+
+## Built-pointer scan (2026-12-03)
+
+`python tools/built_ptr_scan.py` after the latest codegen: 0 candidates (138185 functions registered, 87523 `.pdata`
+functions). Nothing to add to `app/overrides.toml`.
+
+## Web installer (2026-12-03)
+
+- `E:/xbox360/NCAA14/installer`, its own local git, made from the base's installer template (user's request: start it
+  beside the build). The user's name for the project and its output files is `nxcaa2014` (code and folder names stay):
+  package `switch/nxcaa2014/`, NRO `nxcaa2014.nro`, the player's settings file `nxcaa2014.toml`.
+- No packing, re-encodes or DLC yet (Step 8 measures them). Own icon, no game artwork.
+- Shaders: `tools/ncaa_shader_files.py` writes the records (`out/ncaa_shader_files.json`): 601 shaders in 182 records
+  (168 zlib, 14 raw), 984 KB read, from `qkl_boot.AST` and `qkl_misc.AST`. The page's own reader (`lib/sources.js`
+  under Node 20) finds all 601.
+- `py/` and `release/shader_common.h` are this port's (`tools/sync_from_base.py --base <port>`). Still to check once
+  the Switch shaders exist: that `wasm/renut_hlsl` (built from the base) translates as this port's translator does
+  (`test/full_node.mjs --native-glsl`); if not, it needs Emscripten 6.0.11 to rebuild.
+- Waits for: the NRO (`-DBANJO_RENUT_RELEASE_SHADERS=ON`), a pipeline list, then `tools/make_release.py` and the tests.
+
+## Switch build preparation (2026-12-03; nothing built yet)
+
+- `tools/build_switch.bat` and `tools/switch_shaders.ps1` use this PC's Python (`PYTHON_DIR`, default
+  `%LOCALAPPDATA%\Programs\Python\Python315`). The build also copies `renut.nro` to `nxcaa2014.nro`.
+- `tools/deko3d_build_tools.sh`: this devkitPro has no MSYS2 clang64, so it uses the MinGW GCC of `MINGW_BIN`; with no
+  SPIRV-Cross source, it takes the prebuilt `spirv-cross.exe` that RenderDoc ships (`SPIRV_CROSS_EXE`).
+- NRO metadata: title "NCAA Football 14", author digdat0, version 0.1.0, icon
+  `tools/switch/icon/nxcaa2014_icon.jpg` (own drawing, no game art).
+- The settings file beside the NRO is `nxcaa2014.toml` (`renut_app.h`, only with `KATAMARI_BUILTIN_CONFIG`). The
+  built-in configs it names do not exist for this game: they are written at Step 10. Test builds read a full
+  `renut.toml`.
+
