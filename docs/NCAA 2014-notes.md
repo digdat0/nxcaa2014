@@ -248,10 +248,33 @@ With the memory fix, menus and overlays drew, but stadium, field and players did
   pending, after the original.
 - **After it** (PC, D3D12 and the run `r_light2`): players, crowd, referees, jerseys of the visiting side and the near
   field are lit.
-- **Still wrong** (next): the field past about the 30-yard line is nearly black with a sharp edge, Alabama's crimson
-  home jerseys draw black, the stadium video screens and some scorebug digits differ from the emulated GPU.
+- **Still wrong** at that point: the far field was black and Alabama's crimson home jerseys drew black (both below).
 - Not the cause: `0x8246D0C0` also writes `LOAD_ALU_CONSTANT` (shader constant blocks), but only from the game's own
   draw preparation, which Renut replaces; the shaders' literals (registers 240-255) are Renut's own job.
+
+### Black far field: the composite textures' lower mip levels (2026-12-03)
+
+- **Seen:** the field past about the 30-yard line was nearly black with a sharp edge. In a D3D12 capture the field
+  albedo (1024x2048 BC1) had a correct level 0, level 1 partly zero and levels 2-6 zero.
+- **Cause:** `sub_824879D8` resolves level 0 and then each lower mip level of the composite texture, and the CPU
+  compresses every one. Only level 0 was written back to guest memory.
+- **Renut behaviour behind it (not game-specific, for the Step 11 handoff):** a resolve destination has one host mip
+  level, and the colour resolve paths write subresource 0 whatever `dest_level` is, so a level-N resolve lands in the
+  top-left corner of host level 0.
+- **Fix:** every level resolved inside the composite function is read back right after its resolve, from the corner of
+  host level 0, into that level's place in guest memory (packed mip tail included).
+- **After it** (PC, Vulkan, run `r_mipfix2`): the field is green to the far end zone, and the home jerseys draw
+  crimson in the intro close-up.
+
+### Still wrong on PC with Renut (2026-12-03)
+
+- Players on the field are missing in the normal gameplay camera (shadows and star markers draw; close-ups and
+  sideline players draw). The earlier runs show the same, partly hidden by the black field. Next.
+- Stadium video screens differ from the emulated GPU; some scorebug digits are garbage; the visiting team's half of
+  the scorebug is blank.
+- In the overhead play-call view parts of the stadium are white: pixels nothing draws.
+- The log has `[error] delta layout guard: float constant groups changed with no dirty mark (vertex ...0800)`. It must
+  be explained and fixed before the CG-13 and snapshot censuses.
 
 RenderDoc on this PC (GeForce GTX 660 Ti, RenderDoc 1.46): under its Vulkan layer the game loses the device a few
 seconds after boot and the captures do not replay (the same run without RenderDoc has no loss), so captures are taken

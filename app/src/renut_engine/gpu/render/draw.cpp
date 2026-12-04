@@ -20681,9 +20681,10 @@ bool ReadRenderTargetLocked(const u8 *device_state, u32 source, u32 &width, u32 
 
 // ncaa-nx (2026-12-03): Renut's resolves stay on the host GPU, but NCAA Football 14's CPU reads the textures it composes
 // while loading (the field, uniforms and crowd art: drawn, resolved, then block-compressed on the CPU). With nothing
-// written there the compressed textures were zero: a black field. The resolved level 0 is read back now, waiting for the
-// GPU, and written into the destination's guest memory as the console's resolve leaves it (tiled, 8_8_8_8, 8-in-32).
-bool WriteResolveToGuestLocked(u32 texture_va) {
+// written there the compressed textures were zero: a black field. Each resolved level (the game resolves every mip level
+// of a composite in turn) is read back now, waiting for the GPU, and written into the destination's guest memory as the
+// console's resolve leaves it (tiled, 8_8_8_8, 8-in-32).
+bool WriteResolveToGuestLocked(u32 texture_va, u32 level) {
   auto &s = State();
   HostTexture *texture = FindHostTextureLocked(texture_va);
   const auto *header = GuestPtr<const d3d::BaseTexture>(texture_va);
@@ -20702,7 +20703,11 @@ bool WriteResolveToGuestLocked(u32 texture_va) {
                 fetch.Endian(), fetch.Swizzle(), texture->alloc_width, texture->alloc_height, u32(texture->host_format));
     return false;
   }
-  const TextureLevelLayout layout = GetTextureLevelLayout(fetch, 0);
+  // The destination has one host level, and Renut's resolve into a lower guest level writes that image into the
+  // corner of it: so right after the resolve the level's pixels are at the corner of host level 0.
+  const TextureLevelLayout layout = GetTextureLevelLayout(fetch, level);
+  width = std::max(width >> level, 1u);
+  height = std::max(height >> level, 1u);
   const u32 guest_pa = (layout.page << 12) + layout.offset;
   u8 *guest = GuestPhysicalPtr<u8>(guest_pa);
   if (!guest || !layout.pitch_texels)
@@ -20728,7 +20733,8 @@ bool WriteResolveToGuestLocked(u32 texture_va) {
     for (u32 y = 0; y < height; ++y) {
       const u8 *row = data + size_t(y) * row_texels * 4;
       for (u32 x = 0; x < width; ++x) {
-        const u32 at = TiledOffset2D(x, y, layout.pitch_texels, 2);
+        // A level in the packed tail sits at its own place inside the tail's storage.
+        const u32 at = TiledOffset2D(x + layout.tail_x_blocks, y + layout.tail_y_blocks, layout.pitch_texels, 2);
         const u8 argb[4] = {row[x * 4 + 3], row[x * 4 + 0], row[x * 4 + 1], row[x * 4 + 2]};
         std::memcpy(guest + at, argb, 4);
         end = std::max(end, at + 4);
@@ -20739,8 +20745,8 @@ bool WriteResolveToGuestLocked(u32 texture_va) {
     written = true;
     static uint32_t logged = 0;
     if (LogLimited(logged, 4))
-      RGPU_INFO("[renut] resolve into {:08X} ({}x{}) written to guest memory at {:08X} (ncaa_renut_composite_readback)",
-                texture_va, width, height, guest_pa);
+      RGPU_INFO("[renut] resolve into {:08X} level {} ({}x{}) written to guest memory at {:08X} (ncaa_renut_composite_readback)",
+                texture_va, level, width, height, guest_pa);
   }
   Video::RetireLocked(std::move(readback));
   return written;

@@ -354,9 +354,9 @@ void D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture
   }
   Resolve(device, flags, has_rect ? &rect : nullptr, dest_texture, dest_x, dest_y, dest_level,
           dest_slice, color_va, float(clear_z), clear_stencil, parameters);
-  if (g_in_texture_composite && dest_level == 0 && dest_slice == 0 && !(flags & 4) && Active() &&
+  if (g_in_texture_composite && dest_slice == 0 && !(flags & 4) && Active() &&
       !IsRecordingCommandBuffer(device) && REXCVAR_GET(ncaa_renut_composite_readback)) {
-    render_thread::Queue([dest_texture] { WriteResolveToGuestLocked(dest_texture); });
+    render_thread::Queue([dest_texture, dest_level] { WriteResolveToGuestLocked(dest_texture, dest_level); });
     render_thread::Drain();  // the CPU compresses these texels next
   }
 }
