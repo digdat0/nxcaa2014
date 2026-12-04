@@ -59,7 +59,12 @@ namespace plume {
         NvNotification n{};
         NvError e{};
         const Result rn = channel->base.has_init ? nvGpuChannelGetErrorNotification(channel, &n) : Result(-1);
-        const Result re = channel->base.has_init ? nvGpuChannelGetErrorInfo(channel, &e) : Result(-1);
+        // nxcaa2014 (2026-12-04): written before the error info is asked for: an emulator without that ioctl
+        // (Ryujinx: 0x80804816) stops the program at the request, and the fault's type was never logged.
+        logf("GPU FAULT (%s, kickoff result 0x%X): notification (0x%X): type %u = %s, info16 0x%X, status 0x%X; asking "
+             "for the error info", where, rc, rn, n.info32, notificationName(n.info32), n.info16, n.status);
+        // Without a notification there is no error to ask about (rn: the kernel's TimedOut, nothing signalled).
+        const Result re = channel->base.has_init && R_SUCCEEDED(rn) ? nvGpuChannelGetErrorInfo(channel, &e) : Result(-1);
         logf("GPU FAULT (%s, kickoff result 0x%X): notification (0x%X): type %u = %s, info16 0x%X, status 0x%X, at "
              "%" PRIu64 "; error info (0x%X): type %u, info %08X %08X %08X %08X %08X %08X %08X %08X; %u gpfifo "
              "entries not yet given to the GPU",

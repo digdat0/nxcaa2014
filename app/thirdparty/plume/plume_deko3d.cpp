@@ -3671,3 +3671,38 @@ extern "C" __attribute__((used)) Result __wrap_nvioctlChannel_KickoffPb(u32 fd, 
     }
     return s;
 }
+
+// nxcaa2014 (2026-12-04, Ryujinx stopped while an exhibition match loaded): libnx sends gpfifo entries through this
+// ioctl when hosversionGet() is below 4.0.0, which includes an emulator that reports no firmware version. It carries
+// the entries inside the ioctl's data and refuses more than 512 (result 0x559, Libnx OutOfMemory) before the driver
+// is asked, while the channel queues up to 2048. A longer submission is sent as parts in order: the first carries the
+// syncpoint increments and returns the fence, the rest are plain (as kickoffHalves does). On a console at 4.0.0 or
+// later libnx uses nvioctlChannel_KickoffPb and this is never called.
+extern "C" Result __real_nvioctlChannel_SubmitGpfifo(u32 fd, nvioctl_gpfifo_entry *entries, u32 num_entries, u32 flags,
+                                                     nvioctl_fence *fence_inout);
+extern "C" Result __wrap_nvioctlChannel_SubmitGpfifo(u32 fd, nvioctl_gpfifo_entry *entries, u32 num_entries, u32 flags,
+                                                     nvioctl_fence *fence_inout);
+
+extern "C" __attribute__((used)) Result __wrap_nvioctlChannel_SubmitGpfifo(u32 fd, nvioctl_gpfifo_entry *entries,
+                                                                           u32 num_entries, u32 flags,
+                                                                           nvioctl_fence *fence_inout) {
+    using namespace plume;
+    static constexpr u32 kMost = 0x200;
+    if (num_entries <= kMost)
+        return __real_nvioctlChannel_SubmitGpfifo(fd, entries, num_entries, flags, fence_inout);
+    static std::atomic<uint32_t> told{0};
+    if (!told.exchange(1))
+        logf("nvservices: a GPU submission of %u gpfifo entries through the pre-4.0 ioctl (at most %u a call): sent "
+             "in parts", num_entries, kMost);
+    const u32 id = fence_inout->id;
+    nvioctl_fence first = *fence_inout;
+    Result r = __real_nvioctlChannel_SubmitGpfifo(fd, entries, kMost, flags, &first);
+    for (u32 at = kMost; R_SUCCEEDED(r) && at < num_entries; at += kMost) {
+        nvioctl_fence plain{id, 0};
+        r = __real_nvioctlChannel_SubmitGpfifo(fd, entries + at, std::min(kMost, num_entries - at),
+                                               flags & ~kKickoffIncrementFlag, &plain);
+    }
+    if (R_SUCCEEDED(r))
+        *fence_inout = first;
+    return r;
+}

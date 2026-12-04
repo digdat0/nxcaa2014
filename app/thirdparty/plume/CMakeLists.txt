@@ -202,6 +202,10 @@ if(PLUME_PLATFORM_SWITCH)
         # of a GPU submission are logged and the submission sent again in parts (plume_deko3d.cpp,
         # __wrap_nvioctlChannel_KickoffPb).
         target_link_options(plume INTERFACE "LINKER:--wrap=nvioctlChannel_KickoffPb")
+        # nxcaa2014 (2026-12-04): the older submit ioctl libnx uses below HOS 4.0, and in an emulator that reports no
+        # firmware version (Ryujinx without firmware): at most 512 entries a call (plume_deko3d.cpp,
+        # __wrap_nvioctlChannel_SubmitGpfifo).
+        target_link_options(plume INTERFACE "LINKER:--wrap=nvioctlChannel_SubmitGpfifo")
         # uam's Mesa (19) and the static NVK's (a newer Mesa) define functions of the same names with other signatures
         # (ralloc, the linear allocator, hash tables): the linker gave uam's preprocessor NVK's linear_alloc_child, which
         # returned null (banjo-nx's first emulator runs, 2026-10-17). uam is linked into one object whose strong symbols

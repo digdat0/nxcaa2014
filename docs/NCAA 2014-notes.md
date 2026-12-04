@@ -400,3 +400,35 @@ functions). Nothing to add to `app/overrides.toml`.
   3,328 bytes, largest 24,832) and 379 pixel (median 5,376, largest 315,392); 0 failed.
 - `tools/run_ryujinx.ps1` points at this PC's emulator with this port's own data folder (keys, bis and settings copied
   from the emulator's portable folder; `switch/nxcaa2014/game_root` is a junction to the extracted disc). Not run yet.
+
+## First Switch build and emulator runs (2026-12-04)
+
+- The NRO (`app/out/switch/nxcaa2014.nro`, 138 MB) built with 2 jobs. One failure: `uam` could not allocate registers
+  for `rectangle_list_gs` (error -4), likely because RenderDoc's SPIRV-Cross copies the input arrays into locals.
+  `tools/deko3d_host_shader.py` now lowers those copies for a geometry shader `uam` refuses (others unchanged).
+- Emulator setup, this PC: no console firmware, so the menu's request for the system's shared font stopped Ryujinx:
+  new key `menu_console_fonts` (default true), false in emulator tests. Ryujinx's "Dummy" audio backend released
+  audout buffers at once, the audio thread spun and the game submitted nothing: the intro froze on its first frame.
+  This port's emulator copy uses SDL3 at volume 0.
+- Guest fault at boot (about 99 s): `sub_8247E128` does `lwz r9,-4(r9)` with r9 = 0 (the last element of an empty
+  array). The Switch form of D-form addresses (base + register + displacement in 64 bits) lands below the window.
+  `sdk/src/core/guest_memory_switch.cpp` maps 64 KB of zeros below it. Not game specific: a handoff candidate.
+- The instruction forms self-check reports 233 of 45,134 `FmaddsSingle` results one single-precision step off in
+  Ryujinx here. This PC's CPU (i7-3930K) has no FMA, the likely reason; to be confirmed on the console.
+- Run emu4 (330 s): intro movies, title, favorite team, main menu and a mode's loading screens, pictures as the PC's.
+- Run emu5 (about 7.5 min): attract-mode 3D plays correctly; title, main menu, team select, exhibition settings,
+  loading. It ended while the match loaded (run emu8 the same way, about 7 min).
+- Cause of that end: with no firmware Ryujinx reports no HOS version, so libnx sends GPU work through the pre-4.0
+  `SubmitGpfifo` ioctl, which refuses more than 512 gpfifo entries (result 0x559) while the channel queues up to
+  2048. plume now sends a longer submission in parts (`__wrap_nvioctlChannel_SubmitGpfifo`). A console at HOS 4.0 or
+  later uses another ioctl. The fault reporter also asked for the error info when there was no error notification,
+  and that ioctl (0x80804816) is not in Ryujinx; it now asks only when there is one.
+- Runs emu6 and emu7, after the emu5 crash: the title screen drawn, Start not accepted. emu8, the same script with
+  `renut/cache` set aside (`renut_cache_after_crash` on the emulator SD): menus and loading reached. Suspected: the
+  utility cache a crashed run leaves behind blocks the title. To be reproduced with the cache emu8 left.
+- emu9 (fixed build, the cache emu8 left): the title, no button accepted for the rest of the 10 minutes. emu10 (same
+  build and script, that cache set aside): menus, exhibition, the match loading screen up to "Press A to continue"
+  (426 s), where the run was cut off with the session that started it. Reproduced three times (emu6, emu7, emu9)
+  against three passes without a leftover (emu5, emu8, emu10): a utility cache left by an earlier run blocks the
+  title. Every emulator run is ended from outside, as a console session closed from HOME is. Not fixed yet.
+- The submit split has not been seen to trigger yet (no "pre-4.0 ioctl" line in emu10), so it is not verified.
