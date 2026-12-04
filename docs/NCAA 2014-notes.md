@@ -568,12 +568,29 @@ NRO of commit 2628f510 (logs `LOGS 12042026-0848`; handheld, CPU 1785, GPU 921.6
   - **Checked on PC**: a full Exhibition run; 32 destinations made again once or a few times, none left out. On the
     play-call screen (`out/pc_runs/exh6vid`, from 172 s) the stands' mean brightness only drifts with the slow camera
     (steps of 0.1), where the unfixed run swung 3-4 units in a 4-frame cycle. Not yet checked on deko3d or the console.
+  - **Emulator (2026-12-04, emu29, the NRO of d8e769de, SHA256 234d51fb...)**: Exhibition into downs; the same path
+    runs on deko3d (35 "made again" lines, none left out). Captures 6 s apart cannot show a strobe, so the picture
+    itself waits for the console. The NRO is staged in `E:\xbox360\NCAA14\out\console_test` (the one before it:
+    `out/console_nro_prev/nxcaa2014_343caeb5.nro`), its ELF in `E:\xbox360\NCAA14\out\console_symbols\234d51fb`,
+    its `renut.toml` with `switch_profile_stacks = true`.
+  - In Ryujinx the instruction forms self-check reports 233 of 45134 `FmaddsSingle` results one unit off; the console
+    logs report all 45134 as expected, so that is the emulator's arithmetic.
   - Still open, a different path: "resolve into ... kept in format 11 (source format 20) not drawn (level 1..)".
   - For the handoff (step 11): shared Renut code, so other ports have it.
 - **Build time (2026-12-04).** An msys2 `git` ahead on the machine's PATH made the build stamp's `git status`, run on
   every build, take 11.6 s (Git for Windows: 2.6 s; one Switch log shows that step at 273 s under load). The build
   scripts now put Git for Windows first. PC: nothing changed 7 s, a renderer edit about 17 s; a change to the
   generated `renut_pch.h` recompiles all the game code (13.6 min).
+- **Performance, where it starts (2026-12-04).** From the user's console run of build 4081af32
+  (`E:\NXCAA2014LOGS\LOGS 12042026-0848`), overclocked for most of it (CPU 1785 MHz, GPU 921.6 MHz, memory 1600 MHz),
+  no sampling:
+  - gameplay 10 s windows between about 25 and 44 fps;
+  - CPU about 285-315 % of 400 %; the busiest threads two game threads (`XT@82FFA450#E76` 63-81 %,
+    `XT@82FFA450#B50` 45-81 %), the render thread (41-50 %, core 1), a third game thread (23-42 %), XMA about 15-20 %;
+  - render thread busy 9-20 ms a frame, GPU 16-34 ms a frame, so the GPU is a large share too even at that clock.
+  - No game function has a machine copy yet (`app/src/cpu/hot/localized*.txt` and `hand.txt` list nothing). Order, by
+    `docs/optimising-functions.md`: machine copies from any sampled session (Ryujinx first, `exh_sample.toml`), then a
+    sampled console run to see what limits the frame there; hand-written natives only from that.
 - **Open: helmet colour, intermittent.** In some emulator runs the helmet shells look pale grey-pink (emu24, emu25,
   emu27), in others deep crimson like the PC (emu20, emu21, emu23, emu26, emu28, rdc_helm). It lasts the whole run.
   Not caused by the facemask fix. The shader packages do not decide it: emu28 (only `vs_231A50E39EDB7389`
