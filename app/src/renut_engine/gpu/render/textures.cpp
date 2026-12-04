@@ -850,6 +850,14 @@ inline bool AsuraStackedResolveAliasOn() {
   return on;
 }
 
+// ncaa-nx (2026-12-04): NCAA Football 14 draws its crowd's sprite sheet every frame and resolves it with its mip levels.
+// A destination had one host level, so each lower level landed in the top-left corner of the sheet: the fans there were
+// overwritten with half-size ones and the whole crowd flickered, on PC and on Switch.
+REXCVAR_DEFINE_BOOL(ncaa_renut_resolve_mips, true, "Banjo/Enhancements",
+                    "A colour resolve into a lower mip level goes into that level: the destination is made with the "
+                    "guest's mip chain. false: into the top-left corner of its one level (the crowd flickers)")
+    .lifecycle(::rex::cvar::Lifecycle::kInitOnly);
+
 // swap_red_blue: the content was stored with X and Z exchanged (a guest
 // resolve does that when the destination's X swizzle is not X). 'scale': see
 // HostTexture::scale (content the GPU writes only). host_levels: a color
@@ -857,7 +865,7 @@ inline bool AsuraStackedResolveAliasOn() {
 // scaled 2D one.
 bool Create(HostTexture &t, const TextureFetch &fetch, bool render_target,
             plume::RenderFormat rt_format, bool swap_red_blue = false, RenderScale scale = {},
-            bool host_levels = false) {
+            bool host_levels = false, uint32_t guest_level_count = 0) {
   const bool own_format =  // asura-nx
       render_target || (AsuraStackedResolveAliasOn() && rt_format != plume::RenderFormat::UNKNOWN);
   ++g_texture_epoch;  // banjo-nx (CPU proposal 2)
@@ -889,6 +897,9 @@ bool Create(HostTexture &t, const TextureFetch &fetch, bool render_target,
   const u32 largest = std::max({width, height, fetch.Dimension() == TextureDimension::Tex3D ? depth : 1u});
   const u32 size_levels = 32 - u32(std::countl_zero(largest));
   t.mip_levels = own_format ? 1 : std::min(fetch.MaxMipLevel() + 1, size_levels);
+  t.guest_levels = guest_level_count > 1;  // ncaa-nx (ResolveLevelsLocked)
+  if (t.guest_levels)
+    t.mip_levels = std::min(guest_level_count, size_levels);
   t.render_target = render_target;
   plume::RenderFormat format = own_format ? rt_format : t.info.host;
   if (format == plume::RenderFormat::UNKNOWN)
@@ -2685,6 +2696,61 @@ HostTexture *GetResolveTextureLocked(u32 texture_va, plume::RenderFormat format,
                                      const d3d::TextureFetchConstant *header_format, uint32_t cover_pixels) {
   TextureFetch fetch;
   return ResolveTarget(texture_va, format, scale, header_format, false, fetch, cover_pixels);  // port 76 (212)
+}
+
+HostTexture *ResolveLevelsLocked(HostTexture *dest, u32 texture_va, u32 level,
+                                 const d3d::TextureFetchConstant *header_format) {
+  static const bool on = REXCVAR_GET(ncaa_renut_resolve_mips);
+  if (!on || !dest || level == 0 || dest->guest_levels || !dest->render_target || !dest->texture ||
+      dest->dimension != TextureDimension::Tex2D || dest->stacked || dest->extra_levels || dest->handed_from ||
+      dest->held_current || !(dest->scale == RenderScale{}))
+    return dest;
+  if (!header_format) {
+    const auto *header = GuestPtr<const d3d::BaseTexture>(texture_va);
+    if (!header)
+      return dest;
+    header_format = &header->Format;
+  }
+  const TextureFetch fetch = TextureFetch::FromHeader(*header_format);
+  const u32 count = fetch.MaxMipLevel() + 1;
+  auto &slot = TextureSlot(texture_va);
+  plume::RenderCommandList *cmd = Video::CommandListLocked();
+  if (level >= count || slot.get() != dest || !cmd)
+    return dest;
+  auto made = std::make_unique<HostTexture>();
+  made->guest_va = texture_va;
+  std::memcpy(made->desc, dest->desc, sizeof(made->desc));
+  if (!Create(*made, fetch, true, dest->host_format, (fetch.Swizzle() & 7) != 0, dest->scale, false, count) ||
+      level >= made->mip_levels) {
+    Retire(*made);
+    return dest;
+  }
+  TransitionTextureLocked(made.get(), plume::RenderTextureLayout::COLOR_WRITE);
+  cmd->discardTexture(made->texture.get());
+  TransitionTextureLocked(dest, plume::RenderTextureLayout::COPY_SOURCE);
+  TransitionTextureLocked(made.get(), plume::RenderTextureLayout::COPY_DEST);
+  cmd->copyTextureRegion(plume::RenderTextureCopyLocation::Subresource(made->texture.get()),
+                         plume::RenderTextureCopyLocation::Subresource(dest->texture.get()));
+  TransitionTextureLocked(made.get(), plume::RenderTextureLayout::SHADER_READ);
+  made->gpu_written = true;
+  made->uploaded = true;
+  made->used_frame = g_frame;
+  made->resolves = dest->resolves;
+  RGPU_INFO("[renut] resolve destination {:08X} ({}x{}) made again with {} levels: level {} is resolved into it "
+            "(ncaa_renut_resolve_mips)", texture_va, made->width, made->height, made->mip_levels, level);
+  HostTexture *const old = dest;
+  HostTexture *const result = made.get();
+  // Retire takes the old image's entries out of the page maps: whether it was its page's destination is read first (an
+  // entry looked up afterwards would be made empty, and ResolvedAlias reads it).
+  const auto page_entry = g_resolve_targets.find(fetch.BasePage());
+  const bool latest = page_entry != g_resolve_targets.end() && page_entry->second == old;
+  Retire(*slot);
+  slot = std::move(made);
+  if (latest)
+    g_resolve_targets[fetch.BasePage()] = result;
+  ++g_texture_epoch;
+  BumpTexturePage(fetch.BasePage());
+  return result;
 }
 
 HostTexture *GetDepthResolveTextureLocked(u32 texture_va, RenderScale scale,

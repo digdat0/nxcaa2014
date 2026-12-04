@@ -13,6 +13,9 @@ if "%LLVM_BIN%"=="" set "LLVM_BIN=C:/Program Files/LLVM/bin"
 set "PATH=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer;%PATH%"
 call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 set "PATH=%PYTHON_DIR%;%CMAKE_DIR%;%NINJA_DIR%;%PATH%"
+rem NCAA 2014-nx: Git for Windows ahead of an msys2 git on the PATH: the build stamp's git status (cmake\build_stamp.cmake,
+rem run on every build) took 11.6 s with the msys2 one and 2.6 s with this one on this tree.
+if exist "%ProgramFiles%\Git\cmd\git.exe" set "PATH=%ProgramFiles%\Git\cmd;%PATH%"
 set "PYTHON_FWD=%PYTHON_DIR:\=/%/python.exe"
 set REX_CMAKE_COMPILERS="-DCMAKE_C_COMPILER=%LLVM_BIN%/clang.exe" "-DCMAKE_CXX_COMPILER=%LLVM_BIN%/clang++.exe" -DCMAKE_C_COMPILER_TARGET=x86_64-pc-windows-msvc -DCMAKE_CXX_COMPILER_TARGET=x86_64-pc-windows-msvc -DCMAKE_LINKER_TYPE=LLD "-DCMAKE_RC_COMPILER=%LLVM_BIN%/llvm-rc.exe" "-DCMAKE_AR=%LLVM_BIN%/llvm-ar.exe" "-DCMAKE_C_FLAGS=-march=x86-64-v2" "-DCMAKE_CXX_FLAGS=-march=x86-64-v2" "-DPYTHON_EXECUTABLE=%PYTHON_FWD%" "-DPython3_EXECUTABLE=%PYTHON_FWD%"
 rem The code generator writes the loaded game image here (tools\post_codegen.py: ro_constants.py and the entry modes

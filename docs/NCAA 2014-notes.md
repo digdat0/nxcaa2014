@@ -552,6 +552,28 @@ NRO of commit 2628f510 (logs `LOGS 12042026-0848`; handheld, CPU 1785, GPU 921.6
   detail that changes strongly whenever the camera moves; stills look like the PC's. Not yet examined: the live crowd
   in an Exhibition game (the older PC script in `out/pc_runs/exh2` reaches a stadium at about 150-230 s). Waiting for
   the user to say where the console flicker was seen.
+- **Crowd flicker reproduced on PC (2026-12-04).** The user: during play only the fans, all at once, flash whitish.
+  A PC Exhibition run (`out/pc_runs/exh_script.txt` as `--input_script`; the play-call screen with a still camera at
+  about 176-188 s) recorded from 181 s (`out/pc_runs/exh3vid`): the stands' mean brightness cycles every few frames
+  and only the fans' pixels change; in the bright frames the crimson shirts turn white-grey. So the fault is in code
+  the two back ends share, not in deko3d.
+  - **Cause** (RenderDoc, PC): the crowd is drawn from a 2048x256 sprite sheet drawn again every frame, and the game
+    resolves it into mip levels 0-3. Renut made a colour resolve destination with one level and wrote the lower levels
+    into the top-left corner of level 0 (the capture: four `CopyTextureRegion` into subresource 0 at 0,0), over the
+    full-size fans.
+  - **Fix** (`ncaa_renut_resolve_mips`, on): the first resolve into a lower level makes the destination again with the
+    guest's mip chain (`ResolveLevelsLocked`), keeping level 0; later ones copy into their level. A plain copy only
+    (single-sampled, same format); anything else is left out and logged. The first build crashed: `Retire` takes the
+    old image out of the page map, and looking the page up afterwards made an empty entry that `ResolvedAlias` read.
+  - **Checked on PC**: a full Exhibition run; 32 destinations made again once or a few times, none left out. On the
+    play-call screen (`out/pc_runs/exh6vid`, from 172 s) the stands' mean brightness only drifts with the slow camera
+    (steps of 0.1), where the unfixed run swung 3-4 units in a 4-frame cycle. Not yet checked on deko3d or the console.
+  - Still open, a different path: "resolve into ... kept in format 11 (source format 20) not drawn (level 1..)".
+  - For the handoff (step 11): shared Renut code, so other ports have it.
+- **Build time (2026-12-04).** An msys2 `git` ahead on the machine's PATH made the build stamp's `git status`, run on
+  every build, take 11.6 s (Git for Windows: 2.6 s; one Switch log shows that step at 273 s under load). The build
+  scripts now put Git for Windows first. PC: nothing changed 7 s, a renderer edit about 17 s; a change to the
+  generated `renut_pch.h` recompiles all the game code (13.6 min).
 - **Open: helmet colour, intermittent.** In some emulator runs the helmet shells look pale grey-pink (emu24, emu25,
   emu27), in others deep crimson like the PC (emu20, emu21, emu23, emu26, emu28, rdc_helm). It lasts the whole run.
   Not caused by the facemask fix. The shader packages do not decide it: emu28 (only `vs_231A50E39EDB7389`

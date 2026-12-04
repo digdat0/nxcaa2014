@@ -56,6 +56,9 @@ struct HostTexture {
   // downsamples to quarter size and below) average what the guest texels
   // cover, as one guest bilinear tap does. Sampled up to LOD log2(scale).
   uint32_t extra_levels = 0;
+  // ncaa-nx (2026-12-04, ncaa_renut_resolve_mips): a resolve destination made with the guest's mip chain (mip_levels of
+  // them), because the game resolves its lower levels too (ResolveLevelsLocked).
+  bool guest_levels = false;
   // banjo-nx (2026-10-28, banjo_renut_lazy_resolve_mips; from sa2-nx's sa2_renut_lazy_resolve_mips): the region of the
   // host levels still to be made from level 0. The resolves since they were last made widen it; the first read of the
   // levels (a bind) or other write of level 0 (an upload, a words copy) makes them (FlushResolveMipsLocked).
@@ -322,6 +325,12 @@ void PrefetchTextureGuestExtent(const TextureFetch &fetch);
 HostTexture *GetResolveTextureLocked(u32 texture_va, plume::RenderFormat format, RenderScale scale,
                                      const d3d::TextureFetchConstant *header_format = nullptr,
                                      uint32_t cover_pixels = 0);
+
+// ncaa-nx (2026-12-04, ncaa_renut_resolve_mips): 'dest' (GetResolveTextureLocked's) before a resolve into its guest mip
+// level 'level': made again, once, as a single-sampled 1x 2D colour destination with the guest's mip chain, level 0
+// carried over. Returns the destination to use; 'dest' itself when it cannot have levels (or the key is off).
+HostTexture *ResolveLevelsLocked(HostTexture *dest, u32 texture_va, u32 level,
+                                 const d3d::TextureFetchConstant *header_format);
 
 // The same for a depth resolve: a kDepthResolveFormat target plus the guest
 // words (kDepthResolveWordsFormat), which a texture of a 32-bit 8_8_8_8

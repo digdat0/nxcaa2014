@@ -18,6 +18,8 @@ rem NCAA 2014-nx: this machine's Python (as tools\pc_env.bat); PYTHON_DIR can be
 if "%PYTHON_DIR%"=="" set "PYTHON_DIR=%LOCALAPPDATA%\Programs\Python\Python315"
 set "PYTHON_FWD=%PYTHON_DIR:\=/%/python.exe"
 set "PATH=%PYTHON_DIR%;%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%"
+rem NCAA 2014-nx: Git for Windows ahead of an msys2 git on the PATH (the build stamp's git status; tools\pc_env.bat).
+if exist "%ProgramFiles%\Git\cmd\git.exe" set "PATH=%ProgramFiles%\Git\cmd;%PATH%"
 set "DEVKITPRO=C:/devkitPro"
 set "ROOT=%~dp0.."
 if "%NVK_SDK%"=="" set "NVK_SDK=C:/devkitPro/mesa-switch-main-nfsmw-source/mesa-switch-main/mesa-unified-install/opt/devkitpro/portlibs/switch"

@@ -52,6 +52,8 @@ try:
     target = max(counts, key=counts.get)
     tex = {t.resourceId: t for t in controller.GetTextures()}[target]
     say("scene target", int(target), "%dx%d" % (tex.width, tex.height), tex.format.Name(), "draws", counts[target])
+    # nxcaa2014 (2026-12-04): the history is only up to the current event; at the capture's start it is empty
+    controller.SetFrameEvent(actions[-1].eventId, True)
     for item in PIXELS.split(";"):
         x, y = [int(v) for v in item.split(":")]
         say("== pixel", x, y)

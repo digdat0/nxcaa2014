@@ -20220,6 +20220,14 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
                                                 ResolveCoverPixels(surface, source_rect));  // port 76 (212)
                })) {
       SyncColorViewLocked(surface);  // halo3-nx (2026-11-03)
+      // ncaa-nx (2026-12-04, ncaa_renut_resolve_mips): a lower mip level needs a destination that has it.
+      if (dest_level != 0 && !dest->guest_levels && surface->samples == plume::RenderSampleCount::COUNT_1 &&
+          dest->host_format == surface->format) {
+        if (dest->handed_from || dest->held_current)
+          MaterialiseLocked(*dest, false);
+        dest = ResolveLevelsLocked(dest, dest_texture_va, dest_level, dest_format);
+        g_bound.framebuffer = nullptr;
+      }
       if (S4CaptureActive()) [[unlikely]]
         S4CaptureResolveSourceLocked(surface, dest);  // S4ep2-XBLA-nx: the frame captures (after the view carry-over)
       ClearRect src;
@@ -20337,7 +20345,25 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
                       surface->width, surface->height, exp_bias, exp_scale,
                       grid_alias || biased_slot != kInvalidDescriptor ? "" : ": not drawable here, copied without it");
         }
-        if (grid_alias && DrawSampleGridResolveLocked(grid_alias, dest, rect, host_x, host_y, grid_x, 2u, exp_scale)) {
+        if (dest_level != 0 && dest->guest_levels) {
+          // ncaa-nx (2026-12-04, ncaa_renut_resolve_mips): into that level. Only a plain copy writes one: any other
+          // resolve into a lower level is left out rather than drawn over level 0.
+          if (!multisampled && slice == 0 && z == 0 && exp_bias == 0 && dest->host_format == surface->format &&
+              dest_level < dest->mip_levels) {
+            TransitionSurfaceLocked(surface, plume::RenderTextureLayout::COPY_SOURCE);
+            TransitionTextureLocked(dest, plume::RenderTextureLayout::COPY_DEST);
+            const plume::RenderBox box(rect.left, rect.top, rect.right, rect.bottom);
+            cmd->copyTextureRegion(plume::RenderTextureCopyLocation::Subresource(dest->texture.get(), dest_level),
+                                   plume::RenderTextureCopyLocation::Subresource(surface->texture.get()), host_x, host_y,
+                                   0, &box);
+          } else {
+            static uint32_t logged = 0;
+            if (LogLimited(logged, 8))
+              RGPU_WARN("[renut] resolve into {:08X} level {} left out: it takes a plain copy only", dest_texture_va,
+                        dest_level);
+            dest->resolve_signature = 0;
+          }
+        } else if (grid_alias && DrawSampleGridResolveLocked(grid_alias, dest, rect, host_x, host_y, grid_x, 2u, exp_scale)) {
           static uint32_t logged = 0;
           if (logged++ < 4)
             RGPU_INFO("[renut] resolve of a {}x{} {}x view drawn from the {}x{} target of its sample grid "
@@ -20708,8 +20734,9 @@ bool WriteResolveToGuestLocked(u32 texture_va, u32 level) {
                 fetch.Endian(), fetch.Swizzle(), texture->alloc_width, texture->alloc_height, u32(texture->host_format));
     return false;
   }
-  // The destination has one host level, and Renut's resolve into a lower guest level writes that image into the
-  // corner of it: so right after the resolve the level's pixels are at the corner of host level 0.
+  // A destination with the guest's levels (ncaa_renut_resolve_mips) has the level's pixels in it. One with one host
+  // level had the resolve into a lower guest level written into its corner: right after it they are at the corner of
+  // host level 0.
   const TextureLevelLayout layout = GetTextureLevelLayout(fetch, level);
   width = std::max(width >> level, 1u);
   height = std::max(height >> level, 1u);
@@ -20728,7 +20755,9 @@ bool WriteResolveToGuestLocked(u32 texture_va, u32 level) {
   s.command_list->copyTextureRegion(
       plume::RenderTextureCopyLocation::PlacedFootprint(readback.get(), plume::RenderFormat::R8G8B8A8_UNORM, width,
                                                         height, 1, row_texels, 0),
-      plume::RenderTextureCopyLocation::Subresource(texture->texture.get()), 0, 0, 0, &box);
+      plume::RenderTextureCopyLocation::Subresource(texture->texture.get(),
+                                                    texture->guest_levels && level < texture->mip_levels ? level : 0),
+      0, 0, 0, &box);
   TransitionTextureLocked(texture, plume::RenderTextureLayout::SHADER_READ);
   g_bound.framebuffer = nullptr;  // the copy ends any render pass
   detail::SubmitAndWaitLocked(s);
