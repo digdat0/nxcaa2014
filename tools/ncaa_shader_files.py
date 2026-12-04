@@ -5,8 +5,8 @@ of its tools/make_release.py --records), after katamari-nx's tools/katamari_shad
 The containers sit in the BGFA archives, whole or inside zlib streams, some streams inside streams
 (tools/ncaa_shader_extract.py). Unpacking whole archives in a browser is not needed: this lists few records (file,
 offset, stored size, coding, and where each container is in the decoded bytes, with its SHA-256) that together hold every
-shader of the dump. Numbers and hashes only, no game data. Codings: "raw", "zlib" (lib/sources.js), and "zlib2" with
-"inner": [offset, stored], a stream inside the decoded bytes of a stream.
+shader of the dump. Numbers and hashes only, no game data. Codings: "raw" and "zlib" (lib/sources.js). Streams inside
+streams are not read: every shader is also reachable without them (the tool stops if one is not).
 
   python tools/ncaa_shader_files.py --game E:/xbox360/NCAA14/game --wanted out/renut_shader_dump \
       --out out/ncaa_shader_files.json qkl_boot.AST qkl_misc.AST
@@ -62,11 +62,6 @@ def records(path, name, wanted):
             found = here(out, wanted)
             if found:
                 yield {'file': name, 'offset': off, 'stored': used, 'size': len(out), 'codec': 'zlib'}, found
-            for off2, used2, out2 in streams(out):
-                found = here(out2, wanted)
-                if found:
-                    yield ({'file': name, 'offset': off, 'stored': used, 'size': len(out2), 'codec': 'zlib2',
-                            'inner': [off2, used2]}, found)
 
 
 def main():
