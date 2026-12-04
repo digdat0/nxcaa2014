@@ -52,6 +52,7 @@ void Enable();  // blur-nx (2026-11-17, #220; renut-ultimate port 151): src/blur
 #include <string>
 
 REXCVAR_DECLARE(bool, ncaa_cache_drive);  // game_keys.cpp
+REXCVAR_DECLARE(bool, ncaa_cache_drive_keep);  // game_keys.cpp
 REXCVAR_DECLARE(bool, banjo_show_fps);  // banjo-nx (2026-10-21): profiler/profiler.cpp
 // S4ep2-XBLA-nx (s4ep2_frame_capture, s4ep2_capture_combo): the frame captures' request (render/draw.cpp) and the
 // Switch input driver's L3 + R3 hook (sdk/src/input/switch/switch_input_driver.cpp).
@@ -248,6 +249,13 @@ public:
         if (!REXCVAR_GET(ncaa_cache_drive) || cache_root().empty()) return;
         const auto folder = cache_root() / "utility";
         std::error_code ec;
+        // 2026-12-04: what a run that did not exit by itself left here (the console's HOME and close, a crash) stops the
+        // next one's title screen taking any button (emulator runs emu6, emu7, emu9), so the drive starts empty.
+        // ncaa_cache_drive_keep = true keeps it.
+        if (!REXCVAR_GET(ncaa_cache_drive_keep)) {
+            std::filesystem::remove_all(folder, ec);
+            if (ec) REXLOG_WARN("[ncaa] cache: the last run's files could not all be removed: {}", ec.message());
+        }
         std::filesystem::create_directories(folder, ec);
         auto device = std::make_unique<rex::filesystem::HostPathDevice>("\\Device\\NcaaCache", folder, false, true);
         auto* fs = runtime()->file_system();

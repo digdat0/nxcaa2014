@@ -37,6 +37,8 @@ REXCVAR_DEFINE_BOOL(disable_msaa, false, "Game/Graphics",
 // ncaa: the game's utility drive (renut_app.h, MountCacheDrive).
 REXCVAR_DEFINE_BOOL(ncaa_cache_drive, true, "NCAA",
                     "Mount cache: (the console's utility drive) as a writable folder under the cache root");
+REXCVAR_DEFINE_BOOL(ncaa_cache_drive_keep, false, "NCAA",
+                    "Keep the cache: files of the run before (off: the drive starts empty at every launch)");
 
 // The frame cap (renut_engine/frameHooks.cpp's limiter, not built here because of its N&B hooks).
 REXCVAR_DEFINE_STRING(frame_cap, "Off", "Game/Performance",

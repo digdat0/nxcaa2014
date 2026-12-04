@@ -20690,6 +20690,11 @@ bool WriteResolveToGuestLocked(u32 texture_va, u32 level) {
   const auto *header = GuestPtr<const d3d::BaseTexture>(texture_va);
   if (!texture || !texture->texture || !header || !Video::EnsureCommandListLocked())
     return false;
+  // 2026-12-04, from the first console play (field patches black, no jersey numbers or names): on deko3d the resolve
+  // just made may have been left in the target's image (banjo_deko3d_color_handover), the destination never written.
+  // The copy below reads the destination itself, so it is drawn first.
+  if (texture->handed_from || texture->held_current)
+    MaterialiseLocked(*texture, false);
   const TextureFetch fetch = TextureFetch::FromHeader(header->Format);
   u32 width = 0, height = 0, depth = 0;
   fetch.Size(width, height, depth);

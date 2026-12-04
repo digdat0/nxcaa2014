@@ -432,3 +432,34 @@ functions). Nothing to add to `app/overrides.toml`.
   against three passes without a leftover (emu5, emu8, emu10): a utility cache left by an earlier run blocks the
   title. Every emulator run is ended from outside, as a console session closed from HOME is. Not fixed yet.
 - The submit split has not been seen to trigger yet (no "pre-4.0 ioctl" line in emu10), so it is not verified.
+
+## First console play (2026-12-04)
+
+The user's run of the NRO of commit 4081af32 (handheld, CPU 1785 MHz, GPU 921.6, memory 1600; logs kept outside
+the repo, `LOGS 12042026-0733`): boots, menus, an exhibition game, no crash.
+
+- **Frame rate:** 10 s reports in play 28-45 fps; render thread busy 10-16 ms a frame, GPU 15-34 ms; total CPU about
+  300 % of 400 %. Stack sampling was off, so the game thread's share is not broken down yet.
+- **Shader compiles:** the DKSH cache loaded 0 variants (no file found at launch) and the run made 578, 235 of them
+  with a draw waiting (59 s in all).
+- **Seen by the user:** patches of the field black, no jersey numbers or names, helmet facemasks missing. PC (D3D12)
+  draws the field and numbers.
+- **Likely cause (from the code, not yet shown in a capture or a run):** `WriteResolveToGuestLocked` copies the
+  resolve destination, but on deko3d `banjo_deko3d_color_handover` may leave a whole level-0 resolve in the target's
+  image, so the copy reads a destination never written. D3D12 has no hand-over. The log shows the level-0 write-backs
+  made.
+- **Change:** the write-back draws a handed-over destination first (`MaterialiseLocked`). Not verified yet. On the
+  earlier NRO, `banjo_deko3d_color_handover = false` should show the same cure. Whether the facemasks share this
+  cause is not known.
+- **Leftover utility cache:** the cache: folder is now emptied at every launch (`ncaa_cache_drive_keep = true` keeps
+  it). In-game replays saved there go with it. Not verified yet.
+
+### Emulator runs of the new NRO (2026-12-04)
+
+- emu11-emu13 (the two fixes; Ryujinx): the utility drive held 7 entries before emu11 and 0 when mounted, and the
+  title took input afterwards (emu12, emu13). emu11 stayed at the title: its one START came before the prompt.
+- emu12 and emu13 played the Nike skills drills for some minutes (the first controlled play in the emulator), no GPU
+  fault or critical line in emu12's log. Composite write-backs there include mip levels 0-3 of a 256x512 texture.
+- emu13 close-up (702 s): crimson jersey numbers and helmet facemasks draw; the numbers on the white practice backs
+  look faint, with no PC view of the drill to compare. No run of the earlier NRO reached this scene, so this is not a
+  before/after. The stadium field is not yet checked.
