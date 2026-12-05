@@ -666,4 +666,44 @@ LOGS 12042026-1531 (no copies). Two separate hand-played sessions, **not a contr
 - **Next:** pixel-identical renderer work (the three functions above) and the gate for `sub_82BDD508`; one PGO + LTO
   cycle after the sources settle, when the user says.
 
+### Audio stutter (2026-12-05, the user: "Audio stutters badly")
 
+**Measured** (LOGS 12052026-0754): in gameplay about one audio request in nine found nothing queued (up to 403 of
+about 2,000 in a 10 s window). The game's frames are asked for at 187.5 Hz; it did not render them in time.
+
+**Cause, from the profile** (the console confirms or not):
+- XAudio2's engine threads (starts `0x83036DA8`, supervisor, and `0x83036E08`, peon) ran at the game threads' 0x3B.
+  The base raises XAudio's engine threads, but by another title's addresses (`cpu/banjo_xaudio_native.cpp`, not built
+  here). The Audio Worker spent about 73 % of its time in the render callback (`sub_8303B420`), waiting for the engine.
+- The game's own mixer (a thread started through `0x82FFA450` like many others; it kicks the XMA contexts) used about
+  36 % of a core, at 0x3B on three cores that were about full.
+
+**Change** (commit 1d0cc8fc, priorities only, no thread moved to another core):
+- `app/src/ncaa_audio.cpp`, `ncaa_xaudio_priority` (on): the two XAudio threads at `banjo_system_core_mixer_priority`
+  (0x2D).
+- SDK, `audio_xma_kicker_priority` (0x3A; 0 = off): a thread that has kicked XMA contexts 256 times takes that
+  priority. In the emulator it was the mixer thread (handle F8000140, one of the `0x82FFA450` ones), 114 s into the run.
+- Both are for the handoff to the base once the console has judged them.
+
+**Emulator** (`audio2`, 540 s sampled Exhibition, kickoff and downs, captures look right, no fence warning): in the same
+stretch of the same script (profile windows 28-48), requests without data went from 43 % (`copies_exh`) to 6 %. A proxy
+from two runs, not a console figure.
+
+**The PC crashed** during the first try (`audio1`, about 5 minutes in): Ryujinx logged a GPU fence that did not signal
+for 8 s, then the machine stopped without a bugcheck (Kernel-Power 41). The log up to then
+(`out\emu_runsudio1_crashed`) shows both changes applied. Cause not established; the re-run was clean. One earlier run
+(`emu12`) also has one such fence line, without a crash.
+
+**Staged** in `out\console_test\switch
+xcaa2014\`: NRO sha256 `82822f3ba133ea18...`, 156,321,120 bytes (ELF in
+`out\console_symbols\82822f3b\`), `renut.toml` (profiling, both changes on) and `renut_audio_off.toml` (the control:
+the same with both off; copy it over `renut.toml`). Previous NRO: `out\console_nro_prev
+xcaa2014_f05679a1.nro`.
+**To judge on the console:** the sound by ear, "requests without data" in `rex_profile.log`, and the frame rate (the
+audio now gets its full time, so a few percent of fps may go to it).
+
+**Next speed work** (looked at, not changed): `sub_82BDD508` is the mixer's gain mix (it inlines the mix loops of
+`sub_82BBCF00` / `sub_82BBD0F0`; 22 % of the mixer thread). A hand-written NEON version would keep the vector work and
+drop the per-store dirty-page bookkeeping; it needs the copy taken off the list and a full
+regeneration. `audio_xma_kick_without_lock` (port 120, same frames; blur-nx's console +5.9 % fps) is a candidate for a
+console A/B: the mixer thread is seen waiting in `XMAEnableContext` / `XMADisableContext`.
