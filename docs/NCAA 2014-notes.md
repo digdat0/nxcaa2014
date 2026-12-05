@@ -629,5 +629,12 @@ NRO of commit 2628f510 (logs `LOGS 12042026-0848`; handheld, CPU 1785, GPU 921.6
     `# out:` lines. 2,483 copies.
 - **Regenerated** with the 2,483 copies (full `post_codegen.py`, 4,501 s): "2483 copies in 48 shards", no warnings. The
   PC was not rebuilt for the three removals.
-- **Next:** Switch NRO, a second console profile with the copies in. Hand-written natives only after that profile.
+- **Switch NRO** with the copies in place: sha256 `f05679a1b13ace81...`, 156,312,928 bytes (before: 144,725,344), build
+  stamp 64f2825698; ELF in `out\console_symbols\f05679a1\`. Compiled partly beside another port's build (the user's
+  choice). Emulator run `copies_exh` (780 s, sampled Exhibition): kickoff and live downs to 1st quarter 4:08, no crash,
+  captures look right; the only error lines are the emulator's known instruction-forms self-check ones.
+- **Staged** for the console in `E:\xbox360\NCAA14\out\console_test\switch\nxcaa2014\` with the profiling `renut.toml`;
+  the previous NRO is `out\console_nro_prev\nxcaa2014_234d51fb.nro`.
+- **Next:** the user's console profile with this NRO (same matchup and clocks as LOGS 12042026-1531). Hand-written
+  natives only after that profile.
 
