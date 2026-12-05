@@ -773,3 +773,26 @@ The `[renut] exponent adjust: ... which Renut does not apply` warning is out of 
 `sasrt_renut_texture_exp_adjust` (on by default) the adjust goes into bits 20-25 of the texture word
 (`render/draw.cpp`) and `renutSigns` in `shader_common.h` applies it. It does not explain any picture bug; the message
 is to be corrected at the next source change.
+
+## Open: faded jersey numbers (cause found 2026-12-05, fix not yet made)
+
+Console and PC show jersey digits faded or half drawn, worst on white jerseys (user report). PC capture
+`out/pc_runs/pc_drill/capture_03_frame9363.rdc`, draw event 225, pixel shader `ps_3f6783c22b9fa3cd`: the digit and
+jersey textures are correct, and a digit texel with alpha 0.92 still comes out as jersey white.
+
+Cause: XenosRecomp drops `getGradients` (fetch opcode 18), with `setGradientsH/V` (25, 26), without a message
+(`ShaderRecompiler::recompile(const TextureFetchInstruction&, bool)` returns for them). Microcode instruction 34 is
+`getGradients r5.__xy <- r0.www`: the screen derivatives of the digit selector, used as `alpha *= 1 - saturate(|dx|+|dy|)`
+to hide the seam between two digits. Dropped, `r5.zw` still holds the atlas UV, so the alpha is multiplied by
+`1 - (u + v)`: a diagonal fade. The name-letter path has the same form (instruction 65).
+
+Census of the 601 shader containers: `getGradients` in 6 (`ps_00163b49b65a2288`, `ps_217e6bd66b648d19`,
+`ps_3f6783c22b9fa3cd`, `ps_831a0505e7cff33b`, `ps_d07824993fe93d18`, `ps_e35c9f5145433740`), `setGradientsH/V` in 3,
+`getBCF` in none.
+
+To do (translator source, so after the running build): emit `getGradients` as in the SDK's SPIR-V translator
+(x = ddx(src.x), y = ddy(src.x), z = ddx(src.y), w = ddy(src.y)); add gradient registers and gradient sampling for
+`useRegGradients`; regenerate the PC and deko3d shaders; compare the same PC frame in RenderDoc.
+
+Not yet looked at: helmets with wrong colours or missing decals (whether any of the six shaders draws them is
+unchecked); grainy intro and demo videos with horizontal lines (new in the last two builds; very low priority).

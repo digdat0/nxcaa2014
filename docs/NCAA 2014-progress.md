@@ -33,5 +33,6 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | 2026-12-05 | 6 | Register-diet codegen keys audited and on, 92 more copies; Switch build and switch check clean; emulator check cut short by a PC crash (NVIDIA driver error) after the team select; staged | waiting for the console |
 | 2026-12-05 | 6 | Console run of the register-diet build: plays, no errors; 30.3 fps mean (28.6 before), 7-12 % higher at matching draw counts, guest CPU -11 % per frame (not a controlled A/B) | done |
 | 2026-12-05 | 9 | Instrumented PGO+LTO build started (the user: "Yes do the (PGO+LTO) build") | in progress |
+| 2026-12-05 | 4 | Faded jersey numbers: cause found (the shader translator drops getGradients); fix after the running build | in progress |
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 5-11 | | not started |
