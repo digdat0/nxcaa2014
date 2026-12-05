@@ -749,3 +749,27 @@ differ in timing there; not explained). No gameplay was reached.
 (DPC_WATCHDOG_VIOLATION, parameter 1 = 1), dump in `C:\Windows\MEMORY.DMP` (not read: no debugger here). This points at
 the NVIDIA driver (GTX 660 Ti, 30.0.14.7381) under Ryujinx; the driver is not proven to be the one that held the
 processor. The 8:15 crash of the same day (run `audio1`) left no bugcheck.
+
+**Console run with this build** (`LOGS 12052026-1431`, build `8a49771742+changes`, 14:11-14:30, handheld CPU 1020 / GPU
+460.8 / memory 1331.2 MHz; the user: "Game starting to play better"). Against the 10:28 run of the build before it
+(`82822f3b`). This is **not a controlled A/B** (two sessions, different play, 19 against 90 gameplay profile windows):
+
+| | 10:28 (before) | 14:31 (register diet) |
+|---|---|---|
+| fps, mean of gameplay profile windows | 28.63 | 30.29 |
+| draws per frame | 1096 | 1252 |
+| guest CPU, ms per frame, all threads | 79.2 | 70.6 |
+| host CPU, ms per frame, all threads | 36.1 | 38.2 |
+| render thread busy / GPU, ms per frame | 16.55 / 23.82 | 18.99 / 25.17 |
+| frames over 45 ms per 10 s window | 53.3 | 34.2 |
+
+At matching draw counts (Renut's 10 s lines) fps is 7 to 12 % higher: 600-900 draws 28.1 -> 31.3, 900-1100 27.9 ->
+29.9, 1100-1300 25.2 -> 28.1, 1300-1500 24.4 -> 27.4. The render thread costs the same per draw (about 15 us); its
+longer time is the extra draws. No error lines, no new kind of warning, no audio request without data, no shader
+compiled at run time. The mixer `sub_82BDD508` is unchanged at 3.35 ms a frame (the largest guest function), and the
+render thread's largest are `FastDrawLocked` 3.9 ms and `PushFloatConstants` 2.1 ms.
+
+The `[renut] exponent adjust: ... which Renut does not apply` warning is out of date: with
+`sasrt_renut_texture_exp_adjust` (on by default) the adjust goes into bits 20-25 of the texture word
+(`render/draw.cpp`) and `renutSigns` in `shader_common.h` applies it. It does not explain any picture bug; the message
+is to be corrected at the next source change.
