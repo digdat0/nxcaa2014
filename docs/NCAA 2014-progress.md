@@ -27,6 +27,7 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | 2026-12-04 | 4 | Crowd flicker fixed (resolves into lower mip levels), checked on PC, emulator and by the user on the console | done |
 | 2026-12-04 | 6 | Console profile at stock clocks (26.8 fps mean in gameplay): the "before" measurement | done |
 | 2026-12-04 | 6 | 2,483 machine copies (emulator and console samples), 48 shards; PC guard runs done, regenerated | done |
-| 2026-12-04 | 6 | Switch NRO with the copies: gameplay in the emulator, staged; console profile (the "after") next | in progress |
+| 2026-12-04 | 6 | Switch NRO with the copies: gameplay in the emulator, staged | done |
+| 2026-12-05 | 6 | Console profile with the copies: about 5 % faster (27.1 -> 28.4 fps, not a controlled A/B); renderer and hand work next | in progress |
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 5-11 | | not started |

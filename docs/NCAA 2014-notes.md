@@ -635,6 +635,34 @@ NRO of commit 2628f510 (logs `LOGS 12042026-0848`; handheld, CPU 1785, GPU 921.6
   captures look right; the only error lines are the emulator's known instruction-forms self-check ones.
 - **Staged** for the console in `E:\xbox360\NCAA14\out\console_test\switch\nxcaa2014\` with the profiling `renut.toml`;
   the previous NRO is `out\console_nro_prev\nxcaa2014_234d51fb.nro`.
-- **Next:** the user's console profile with this NRO (same matchup and clocks as LOGS 12042026-1531). Hand-written
-  natives only after that profile.
+
+### Console profile with the machine copies (2026-12-05)
+
+`E:\NXCAA2014LOGS\LOGS 12052026-0754`, build 64f2825698, the same clocks, no error lines in the log. Compared with
+LOGS 12042026-1531 (no copies). Two separate hand-played sessions, **not a controlled A/B**. Gameplay windows: CPU total
+250 % or more, 18-36 fps (60 old, 69 new).
+
+| | before | after |
+|---|---|---|
+| fps, mean of the profile windows | 27.1 | 28.4 |
+| CPU ms per game frame, all threads | 122.1 | 116.5 (-4.5 %) |
+| frames over 45 ms per 10 s window | 71 | 57 |
+| audio requests without data per 10 s | 228 | 196 (of about 1,820 blocks) |
+| render thread CPU ms per frame (core 1) | 17.7 | 18.6 (3.5 % more draws) |
+| GPU ms (Renut's log) | 24.9 | 25.8 |
+| draws per frame | 1206 | 1248 |
+
+- At matched draw counts (six bins, 600-1700 draws a frame) the new build is 0.6-2.2 fps faster in every bin.
+- The two heaviest guest threads did not gain (28.0 -> 28.2 and 24.0 -> 24.2 ms a frame, with slightly more draws). The
+  four others gained 12-17 % (15.3 -> 12.7, 8.0 -> 6.9, 7.7 -> 6.5, 7.5 -> 6.2). Why the two big ones did not: not
+  examined.
+- **The limit is CPU on cores 0-2:** the six floating guest threads and the render thread alone are about 290 % of those
+  300 %. CPU saved on any of them should show as frame rate.
+- Largest single items: `FastDrawLocked` 3.7 ms, `sub_82BDD508` 2.8 ms (22 % of its thread), `PushFloatConstants`
+  2.2 ms, `FillTextures` 1.3 ms, `sub_8246B6C8` 1.2 ms, `sub_82BE3068` 1.2 ms. The guest threads are otherwise flat.
+- PGO + LTO is off in this build. Measured in other ports (docs/ultimate-fixes.md): about +2-3 % fps.
+- The comparison script: `E:\xbox360\NCAA14\out\console_symbols\prof_ab.py` (thread, kind and function ms per frame).
+- **Next:** pixel-identical renderer work (the three functions above) and the gate for `sub_82BDD508`; one PGO + LTO
+  cycle after the sources settle, when the user says.
+
 
