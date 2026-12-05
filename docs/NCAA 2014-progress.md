@@ -24,6 +24,8 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | 2026-12-03 | 2 | Register entry and exit censuses: one entry exception listed, exit reads value-independent | done |
 | 2026-12-03 | 3 | deko3d shader tools built; all 601 shaders compiled; first Switch NRO build | done |
 | 2026-12-04 | 4 | Ryujinx: NRO boots to the main menu on deko3d after font, audio-backend and null-read fixes | in progress |
-| 2026-12-04 | 4 | Crowd flicker fixed (resolves into lower mip levels), checked on PC; Switch build next | in progress |
+| 2026-12-04 | 4 | Crowd flicker fixed (resolves into lower mip levels), checked on PC, emulator and by the user on the console | done |
+| 2026-12-04 | 6 | Console profile at stock clocks (26.8 fps mean in gameplay): the "before" measurement | done |
+| 2026-12-04 | 6 | 2,483 machine copies (emulator and console samples), 48 shards; PC guard runs done, regenerated; Switch build next | in progress |
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 5-11 | | not started |

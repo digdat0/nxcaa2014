@@ -205,7 +205,8 @@ set(RENUT_GAME_NAME "NCAA Football 14")
 # (one app/generated/hot/banjo_hot_bulk_<k>.inc per shard) and each shard k is compiled by src/cpu/banjo_hot_shard_<k>.cpp
 # (two lines: shard 0's, with its number). 12 here; Poker Smash's 7,110 copies took 60 (12 shards of 22 MB of C++ each,
 # one compile holding about 8 GB; 4.4 MB each at 60). A port that raises it adds the new shard files.
-set(BANJO_HOT_SHARD_COUNT 12)
+# nxcaa2014 (2026-12-04): 48, for 2,486 copies (about 130 MB of C++; 2.7 MB a shard instead of 11 MB at 12).
+set(BANJO_HOT_SHARD_COUNT 48)
 math(EXPR _banjo_hot_last_shard "${BANJO_HOT_SHARD_COUNT} - 1")
 set(BANJO_HOT_SHARD_FILES)
 foreach(_shard RANGE 0 ${_banjo_hot_last_shard})

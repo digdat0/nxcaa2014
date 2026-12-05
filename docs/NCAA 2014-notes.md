@@ -599,3 +599,35 @@ NRO of commit 2628f510 (logs `LOGS 12042026-0848`; handheld, CPU 1785, GPU 921.6
   something built once at load (a reflection map) differs from run to run. Not reported from the console. To
   continue: capture or draw-log a run that is pale.
 
+### Performance: console profile and machine copies (2026-12-04)
+
+- **Crowd fix confirmed on the console** by the user.
+- **Console profile** (`E:\NXCAA2014LOGS\LOGS 12042026-1531`, build d8e769de2c, stack sampling on, stock clocks: CPU
+  1020, GPU 460.8, memory 1331.2 MHz in 68 of 69 reports). This is the "before" measurement. Gameplay (57 windows):
+  26.8 fps mean (20.4-33.4), CPU 331 % of 400 %. Two threads `XT@82FFA450#B12` 140.8 % together, the render thread
+  group 61 % (main render about 46 %, core 1), `#EB8` 42 %, `#AAE` 42 %, `#E8C` 21 %, XMA 10 %. Frames 34.5-53 ms,
+  render thread busy 12.6-23.8 ms, GPU 18-36 ms. No single limit: some windows are near GPU-bound.
+- **Heaviest functions:** `sub_82BBCF00` 22.7 % of `#EB8`; render thread `FastDrawLocked` 15.9 %,
+  `PushFloatConstants` 8.4 %, `record::Play` 6.5 %, `FillTextures` 5.7 %. `#B12` and `#AAE` are flat (top function
+  2.6 % and 4.4 %).
+- **Machine copies** (`app/src/cpu/hot/localized_bulk.txt`): 538 from the emulator run emu30, then 1,948 added from
+  the console profile (any sampled function of 40 instructions or more, `tools/switch_hot_bulk.py --min-samples 1`):
+  2,486. `BANJO_HOT_SHARD_COUNT` 12 -> 48 (about 130 MB of C++; 11 MB a shard at 12 would need about 4 GB a compile).
+- **PC build** with the 2,486 copies: 1,679 s at 6 jobs.
+- **Tool fix:** `tools/run_pc_verify.ps1` gave the game every key twice (`$extra` is `$Extra`, PowerShell ignores
+  case), so CLI11 stopped at the first repeat. For the handoff.
+- **Every-call verify** (`verify1`, `verify2`): 143 million calls compared, 0 differences, but both runs sat on the
+  loading screen before the title from about 160 s on and reached only 1,008 copies. Not examined; the same build
+  without `banjo_cpu_verify` plays.
+- **Guard runs in gameplay:** `copies_plain` (default guard) and `copies_guard`
+  (`banjo_hot_guard_calls=4000`, `period=16`) reach live downs and look right: 2,234 copies reached, 41.4 million calls
+  compared, 60.5 million not comparable. Differences:
+  - 14 copies: one stored byte 0x7f against 0xff at the top of a float, the sign of a NaN (the guard already takes
+    that as the same in registers). Kept.
+  - `831D52D8` (1 ulp in a global, both runs), its neighbour `831D5520` (stops before comparable, stores 1-2 ulp
+    apart) and `83B95D10` (v1 on return about 1.9 times apart, once): cause not examined; taken off the list with
+    `# out:` lines. 2,483 copies.
+- **Regenerated** with the 2,483 copies (full `post_codegen.py`, 4,501 s): "2483 copies in 48 shards", no warnings. The
+  PC was not rebuilt for the three removals.
+- **Next:** Switch NRO, a second console profile with the copies in. Hand-written natives only after that profile.
+

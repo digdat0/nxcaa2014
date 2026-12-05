@@ -24,11 +24,13 @@ if ((Test-Path $cache) -and (Select-String -Path $cache -Pattern '^SASRT_HOT_IN_
                   "then tools\build_pc.bat")
     exit 2
 }
-$extra = "--banjo_cpu_verify=true --banjo_hot_guard_calls=4000 --banjo_hot_guard_period=1 " +
-         "--katamari_hand_transform_chain_verify=true --katamari_hand_sphere_box=true"
+# nxcaa2014 (2026-12-04): the keys are built in $keys. PowerShell's names ignore case, so the old $extra was -Extra
+# itself: every key went to the game twice, CLI11 stopped at the first repeat, and the keys after it were lost.
+$keys = "--banjo_cpu_verify=true --banjo_hot_guard_calls=4000 --banjo_hot_guard_period=1 " +
+        "--katamari_hand_transform_chain_verify=true --katamari_hand_sphere_box=true"
 # renut-ultimate (port 70, 2026-11-10): an empty --input_script= stopped the run at the command line ("1 required TEXT
 # missing"), so the documented command without -Script never started.
-if ($Extra) { $extra += " $Extra" }
-if ($Script) { $extra += " --input_script=$Script" }
-if ($Sticks -gt 0) { $extra += " --input_script_sticks=$Sticks" }
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "tools\run_pc.ps1") -Seconds $Seconds -Name $Name -Every $Every -Visible -Extra $extra
+if ($Extra) { $keys += " $Extra" }
+if ($Script) { $keys += " --input_script=$Script" }
+if ($Sticks -gt 0) { $keys += " --input_script_sticks=$Sticks" }
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root "tools\run_pc.ps1") -Seconds $Seconds -Name $Name -Every $Every -Visible -Extra $keys
