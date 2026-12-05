@@ -707,3 +707,45 @@ audio now gets its full time, so a few percent of fps may go to it).
 drop the per-store dirty-page bookkeeping; it needs the copy taken off the list and a full
 regeneration. `audio_xma_kick_without_lock` (port 120, same frames; blur-nx's console +5.9 % fps) is a candidate for a
 console A/B: the mixer thread is seen waiting in `XMAEnableContext` / `XMADisableContext`.
+
+### Register diet (2026-12-05, the user: "Lets invest time into optimizaiton before rebuilding for hour")
+
+Console run `LOGS 12052026-1028` (build 82822f3b, handheld, CPU 1020 / GPU 460.8 MHz): audio fixed (the user; 0 "requests
+without data" in gameplay windows). Gameplay 28.6 fps mean (19 profile windows), process CPU 330 %, GPU 23.8 ms and
+render thread 16.6 ms a frame (the renderer's 10 s lines): the game is limited by total CPU, about 115 ms of CPU a frame
+on all threads, 79 ms of it in guest functions. The top 100 functions are 48 % of it, so no few hand natives can move
+it much; a code-generation change that touches every function can.
+
+The three codegen keys left out at the start were audited and turned on: `non_volatile_as_local`, `elide_lr_stores`,
+`non_argument_as_local`. Method: a code generation without them and one with them under `out/audit/` (about 60 s each,
+no post-codegen passes).
+
+- `tools/non_argument_audit.py` on the code without the keys: ENTRY 490, RET 49, HANDOVER 0; 290 functions kept
+  (`non_argument_as_local_keep`).
+- Link register: every `mflr` use outside the prologue shape saves and restores it. No app hook reads `ctx.lr` for
+  behaviour (a Banjo hook below this image's base, profilers and a log line only).
+- `tools/read_before_write.py` on the code with the keys. Fix to the tool: a function ending in `ppc_longjmp(` was
+  treated as returning, which made 23 false reports behind the shader compiler's error exits. What remains:
+  five reads that do not depend on the value (`subfe rN,rN`, `xor rN,rN,rN`), setjmp and its callers' register snapshot,
+  and sub_83D08D00 (a large shader-compiler function; read as correlated branches, not proven).
+  sub_830436F0 (v29) and sub_83AF3D98 (v14-v16) read vector registers they do not set: kept in ctx.
+- A check the tools did not have (session scratch): helpers that change a saved register without saving it, then
+  read_before_write forgetting those at each call. One library: 0x83001000-0x83010000 (sub_8300FAEC reloads every saved
+  register from a context block; sub_830092C0 reads r19 / r20 after it): `non_volatile_as_local_exclude`. After it: 0.
+- `non_argument_audit.py --with-option`: HANDOVER 60, all of them the 17 setjmp functions' register snapshot (the same
+  17 as read_before_write's volatile mode); the codegen's setjmp handling.
+- `tools/switch_hot_bulk.py --merge` with the two newest console runs: 92 more localized copies (2,579 lines).
+
+Generator output before the passes: 437.5 MB -> 419.3 MB. The pre-change generated tree is kept in
+`out/generated_nodiet`. The speed effect is not measured until the console A/B (previous NRO against the new one).
+
+Built 2026-12-05 13:37: switch check 1,125 switches, 0 truncated / wrong / missed; NRO 143,332,704 bytes (the one
+before: 156,321,120). **The emulator check is incomplete:** in the run `diet1` (sampled Exhibition) the PC crashed about
+5 minutes in. Its captures up to 270 s (intro movie, loading screens, main menu, team select, the team-ratings loading
+screen) match the earlier runs but for one all-white frame at 60 s (not seen in four earlier runs at that time; runs
+differ in timing there; not explained). No gameplay was reached.
+
+**The crash:** `nvlddmkm` event 14 at 13:44:34 (5 s after the last capture), then bugcheck `0x133`
+(DPC_WATCHDOG_VIOLATION, parameter 1 = 1), dump in `C:\Windows\MEMORY.DMP` (not read: no debugger here). This points at
+the NVIDIA driver (GTX 660 Ti, 30.0.14.7381) under Ryujinx; the driver is not proven to be the one that held the
+processor. The 8:15 crash of the same day (run `audio1`) left no bugcheck.

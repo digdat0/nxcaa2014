@@ -216,7 +216,9 @@ def returns(cfg, noreturn):
             return True
         if i in calls and calls[i] in noreturn:
             continue
-        if i == len(lines) - 1 and succ[i] == [] and not lines[i].startswith(('goto ', '__builtin_trap', 'REX_FATAL')):
+        # NCAA 2014-nx: a function ending in ppc_longjmp( (an error exit) does not fall off its end either.
+        if i == len(lines) - 1 and succ[i] == [] and not lines[i].startswith(('goto ', '__builtin_trap', 'REX_FATAL',
+                                                                             'ppc_longjmp(')):
             return True  # falls off the end of the C++ function: returns
         for j in succ[i]:
             if j not in seen:

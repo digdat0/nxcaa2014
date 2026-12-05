@@ -30,5 +30,6 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | 2026-12-04 | 6 | Switch NRO with the copies: gameplay in the emulator, staged | done |
 | 2026-12-05 | 6 | Console profile with the copies: about 5 % faster (27.1 -> 28.4 fps, not a controlled A/B); renderer and hand work next | in progress |
 | 2026-12-05 | 6 | Audio stutter: XAudio threads and the game's mixer raised above the game threads; emulator 43 % -> 6 % missing audio requests; staged | waiting for the console |
+| 2026-12-05 | 6 | Register-diet codegen keys audited and on, 92 more copies; Switch build and switch check clean; emulator check cut short by a PC crash (NVIDIA driver error) after the team select; staged | waiting for the console |
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 5-11 | | not started |
