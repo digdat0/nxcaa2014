@@ -357,6 +357,14 @@ void RexSwitchSetCurrentThreadPriority(int priority) {
   (void)RexSwitchSetCurrentThreadPriorityOk(priority);
 }
 
+bool RexSwitchRaiseCurrentThreadPriority(int priority) {
+  s32 now = 0;
+  if (R_FAILED(svcGetThreadPriority(&now, CUR_THREAD_HANDLE)) || now <= priority) {
+    return false;
+  }
+  return RexSwitchSetCurrentThreadPriorityOk(priority);
+}
+
 /*
  * Preferred core of the current thread.
  *

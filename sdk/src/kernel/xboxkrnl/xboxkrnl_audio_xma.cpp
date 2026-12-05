@@ -28,6 +28,21 @@
 #include <rex/runtime.h>
 #include <rex/system/kernel_state.h>
 #include <rex/system/xtypes.h>
+#include <rex/cvar.h>
+#include <rex/platform.h>
+#include <rex/system/xthread.h>
+
+#if REX_PLATFORM_SWITCH
+#include "../../core/threading_switch.h"
+
+// nxcaa2014 (2026-12-05, the user's report: "audio stutters badly").
+REXCVAR_DEFINE_INT32(audio_xma_kicker_priority, 0x3A, "Audio",
+                     "Switch: the priority a guest thread takes once it has kicked XMA contexts 256 times (a title's own "
+                     "audio mixer; 0x3A is above the game threads' 0x3B, so it runs when its audio frame wakes it instead "
+                     "of after their time slice; a thread already above it stays). Sound only. 0 = off")
+    .range(0, 0x3B)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+#endif
 
 namespace rex::kernel::xboxkrnl {
 using namespace rex::system;
@@ -487,7 +502,31 @@ u32 XMAGetPacketMetadata_entry(mapped_void context_ptr) {
   return (XMA_CONTEXT_DATA::LoadWord(context_ptr, 4) >> 26) & 0x1F;
 }
 
+#if REX_PLATFORM_SWITCH
+namespace {
+
+// A title's own audio mixer that kicks the XMA contexts itself (NCAA Football 14's: no XAudio engine thread to name)
+// runs at the game threads' 0x3B otherwise, and waits behind them for each audio frame.
+void RaiseXmaKickerPriority() {
+  thread_local uint32_t kicks = 0;
+  constexpr uint32_t kKicksOfAMixer = 256;  // not a thread that starts a sound once
+  if (kicks >= kKicksOfAMixer || ++kicks < kKicksOfAMixer) {
+    return;
+  }
+  const int priority = REXCVAR_GET(audio_xma_kicker_priority);
+  if (priority > 0 && RexSwitchRaiseCurrentThreadPriority(priority)) {
+    REXKRNL_INFO("[audio] XMA mixer thread (handle {:08X}) at priority 0x{:X} (audio_xma_kicker_priority)",
+                 XThread::GetCurrentThreadHandle(), priority);
+  }
+}
+
+}  // namespace
+#endif
+
 u32 XMAEnableContext_entry(mapped_void context_ptr) {
+#if REX_PLATFORM_SWITCH
+  RaiseXmaKickerPriority();
+#endif
   StoreXmaContextIndexedRegister(REX_KERNEL_STATE(), 0x1940, context_ptr.guest_address());
   return 0;
 }

@@ -151,6 +151,9 @@ uint32_t RexSwitchCurrentThreadId(void);
 void RexSwitchSetCurrentThreadPriority(int priority);
 /* Same, but reports whether the kernel really accepted it. Use it when that must be checked. */
 bool RexSwitchSetCurrentThreadPriorityOk(int priority);
+/* nxcaa2014 (2026-12-05): the current thread raised to 'priority' (a lower number runs first); false, and nothing
+ * changed, when it already runs at that priority or above it, or the kernel refuses. */
+bool RexSwitchRaiseCurrentThreadPriority(int priority);
 
 /*
  * Preferred core of the current thread, without touching its mask (not an exclusive affinity: the
