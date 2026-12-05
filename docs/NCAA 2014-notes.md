@@ -796,3 +796,16 @@ To do (translator source, so after the running build): emit `getGradients` as in
 
 Not yet looked at: helmets with wrong colours or missing decals (whether any of the six shaders draws them is
 unchecked); grainy intro and demo videos with horizontal lines (new in the last two builds; very low priority).
+
+### Helmets, first look (2026-12-05)
+
+- PC capture `out/pc_runs/rdc_face3/capture_02_frame10091.rdc` (Florida close-up): the helmet shells draw correctly,
+  with their decals. The shell is `vs_6ca6f6bd33c044be` / `ps_008de787cf1d391a` (events 2208, 2395), textured from the
+  team's BC textures and the 256x4096 digit atlas.
+- That shader is not one of the six with `getGradients`, so the jersey fix is not expected to change the helmet shell.
+  The same PC frame also shows no numbers on the white jerseys.
+- `ps_e35c9f5145433740` (in `crowd_exh/capture_01`) shares the numbered-uniform path; its draws there are small,
+  distant players.
+- The console report ("single colours, decals sometimes missing") is not reproduced yet. Needed: which team and
+  uniform looked wrong, to capture the same one on PC; if PC draws it right, the fault is on the deko3d side (compare
+  the open intermittent pale shells in the emulator, above).
