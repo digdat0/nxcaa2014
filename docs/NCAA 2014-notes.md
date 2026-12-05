@@ -660,7 +660,8 @@ LOGS 12042026-1531 (no copies). Two separate hand-played sessions, **not a contr
   300 %. CPU saved on any of them should show as frame rate.
 - Largest single items: `FastDrawLocked` 3.7 ms, `sub_82BDD508` 2.8 ms (22 % of its thread), `PushFloatConstants`
   2.2 ms, `FillTextures` 1.3 ms, `sub_8246B6C8` 1.2 ms, `sub_82BE3068` 1.2 ms. The guest threads are otherwise flat.
-- PGO + LTO is off in this build. Measured in other ports (docs/ultimate-fixes.md): about +2-3 % fps.
+- PGO + LTO is off in this build. Its gain on its own: no measurement found in the base's docs (the PGO figures there
+  compare other changes, each side with PGO).
 - The comparison script: `E:\xbox360\NCAA14\out\console_symbols\prof_ab.py` (thread, kind and function ms per frame).
 - **Next:** pixel-identical renderer work (the three functions above) and the gate for `sub_82BDD508`; one PGO + LTO
   cycle after the sources settle, when the user says.
