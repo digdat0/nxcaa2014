@@ -37,5 +37,8 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | 2026-12-05 | 6 | Grainy intro and demo videos: a wrong raw-copy rewrite in two machine copies (`sub_83231880`, `sub_8246B6C8`); tool fixed, copies patched; PC intro with every copy on: no marks; in the new Switch build | waiting for the console |
 | 2026-12-05 | 9 | Instrumented PGO+LTO build with both fixes (`a1895a99`) staged for the training run; installer translator rebuilt (601 of 601 shaders) | waiting for the console |
 | 2026-12-05 | 6 | Mixer (`sub_82BBCF00`, 26 % of its thread): native drafted outside the tree, not compiled; integration after the training run proposed | drafted |
+| 2026-12-05 | 4 | Console: jersey numbers, helmets and intro/demo videos confirmed fixed by the user | done |
+| 2026-12-05 | 9 | Training run (`a1895a99`, instrumented LTO): two identical crashes in gameplay, guest heap free (`sub_824B9228`) reads unmapped `0x79AA35C5` on worker thread `F800016C`; not out of memory (guest memory flat at 624 MB, no failed commits); no crash in the 7 earlier log sets | investigating |
+| 2026-12-05 | 9 | Non-LTO, no-PGO build of the same sources (`da089364`) staged in `out/console_test_nolto` to separate LTO/instrumentation from the six restored raw stores | waiting for the console |
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 5-11 | | not started |
