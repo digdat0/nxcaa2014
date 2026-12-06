@@ -826,12 +826,20 @@ and under `banjo_cpu_verify` (the original's result used), small dashed marks in
 - The other differences the guard logs in these runs (`830D2850`, `830D3BC0`, `83AD8C30`, `83B16340`, `83BE01D8`) are
   one stored byte `0x7f` / `0xff`, the sign of a NaN as it appears, with no raw store in them; left on.
 
-**Instrumented PGO+LTO build:** done (exit 0), NRO sha256 `9a6b58604c59a40a...`, 224,929,120 bytes, ELF in
-`out\console_symbols\9a6b5860\`, staged in `out\console_test_pgo\switch\nxcaa2014\`. It carries the old shaders; the
-fixed `deko3d_glsl.bin` (version 1, read before the built-in one) goes beside it before the training run.
+**Instrumented PGO+LTO build, with both fixes (commit da49b81b):** done (exit 0), NRO sha256 `a1895a99d5567fb5...`,
+224,925,024 bytes, ELF in `out\console_symbols\a1895a99\`, staged in `out\console_test_pgo\switch\nxcaa2014\` (NRO and
+`renut.toml` only). The rebuilt shader package is built into it (found byte for byte in the NRO). The DKSH cache and
+pipeline list on the card stay: the cache's keys are hashes of the GLSL text, so the changed shaders are compiled anew
+and no stale entry is used. The older cache files were moved out of the staged folder (`out\console_test_pgo_old\`) so a
+copy does not replace the card's. The earlier training NRO (`9a6b5860`) has both bugs: not to be trained with.
 
-**Installer:** its translator (`wasm/renut_hlsl`) has to be rebuilt from this port's sources, or an installed package
-would have the faded numbers again. Emscripten 6.0.11 goes in `E:\xbox360\NCAA14\tools\emsdk`.
+**Installer:** its translator (`wasm/renut_hlsl`) was rebuilt from this port's sources (Emscripten 6.0.11 in
+`E:\xbox360\NCAA14\tools\emsdk`), now with `-ffile-prefix-map` so the module carries no folder of this PC.
+`test/chain_sample_node.mjs` over all 601 containers: 601 made, 0 failed; 61 equal the native GLSL byte for byte, 540
+differ (expected: the page's DXC is a newer version than the native build's). The three pixel shaders that gained
+`textureGrad` have it in the installer's output too. `test/full_node.mjs` (the whole package) has not been run: it
+needs `release/manifest.json`, which `tools/make_release.py` writes once the release NRO and pipeline list exist. The
+tests need the newer Node that came with Emscripten (24.19), not the PC's Node 20.
 
 ### Helmets, first look (2026-12-05)
 
@@ -842,6 +850,9 @@ would have the faded numbers again. Emscripten 6.0.11 goes in `E:\xbox360\NCAA14
   The same PC frame also shows no numbers on the white jerseys.
 - `ps_e35c9f5145433740` (in `crowd_exh/capture_01`) shares the numbered-uniform path; its draws there are small,
   distant players.
+- PC Exhibition after both fixes (`out/pc_runs/direct_exh`, every copy on, Auburn against Alabama): both teams' helmets
+  draw in their colours, with numbers or stripes. The user's two cases (Notre Dame's dull gold, Oregon State) have not
+  come up in a PC run: to be checked again on the console with the new build.
 - The console report ("single colours, decals sometimes missing") is not reproduced yet. Needed: which team and
   uniform looked wrong, to capture the same one on PC; if PC draws it right, the fault is on the deko3d side (compare
   the open intermittent pale shells in the emulator, above).
