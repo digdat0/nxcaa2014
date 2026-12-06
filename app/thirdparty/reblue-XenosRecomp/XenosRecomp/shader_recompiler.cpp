@@ -551,6 +551,55 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
         println("lod = r{}.{};", instr.srcRegister, SWIZZLES[instr.srcSwizzle & 0x3]);
         return;
     }
+
+    // nxcaa2014: setGradientsH/V store the screen gradients that following useRegGradients fetches sample with, and
+    // getGradients reads a register's own (x = ddx(src.x), y = ddy(src.x), z = ddx(src.y), w = ddy(src.y), as the SDK's
+    // translators). All three were dropped without a message, so a destination kept its old value: NCAA 14's jersey
+    // shaders fade a digit's alpha by 1 - (|dx| + |dy|) of the digit selector and read the atlas UV there instead.
+    if (instr.opcode == FetchOpcode::SetTextureGradientsHorz || instr.opcode == FetchOpcode::SetTextureGradientsVert)
+    {
+        indent();
+        if (instr.isPredicated)
+            print("if ({}p0) ", instr.predCondition ? "" : "!");
+        println("{} = r{}.{}{}{};", instr.opcode == FetchOpcode::SetTextureGradientsHorz ? "gradH" : "gradV",
+            instr.srcRegister, SWIZZLES[instr.srcSwizzle & 0x3], SWIZZLES[(instr.srcSwizzle >> 2) & 0x3],
+            SWIZZLES[(instr.srcSwizzle >> 4) & 0x3]);
+        return;
+    }
+    if (instr.opcode == FetchOpcode::GetTextureGradients && isPixelShader)
+    {
+        if (instr.isPredicated)
+        {
+            indent();
+            println("if ({}p0)", instr.predCondition ? "" : "!");
+            indent();
+            out += "{\n";
+            ++indentation;
+        }
+        const char x = SWIZZLES[instr.srcSwizzle & 0x3];
+        const char y = SWIZZLES[(instr.srcSwizzle >> 2) & 0x3];
+        indent();
+        print("r{}.", instr.dstRegister);
+        printDstSwizzle(instr.dstSwizzle, false);
+        print(" = float4(ddx(r{0}.{1}), ddy(r{0}.{1}), ddx(r{0}.{2}), ddy(r{0}.{2})).", instr.srcRegister, x, y);
+        printDstSwizzle(instr.dstSwizzle, true);
+        out += ";\n";
+        printDstSwizzle01(instr.dstRegister, instr.dstSwizzle);
+    #ifdef REBLUE_RECOMP
+        for (size_t i = 0; i < 4; i++)
+        {
+            if (getDestSwizzle(instr.dstSwizzle, i) <= FetchDestinationSwizzle::One)
+                shadowTapSlots.erase(uint32_t(instr.dstRegister * 4 + i));
+        }
+    #endif
+        if (instr.isPredicated)
+        {
+            --indentation;
+            indent();
+            out += "}\n";
+        }
+        return;
+    }
 #endif
 
     if (instr.opcode != FetchOpcode::TextureFetch && instr.opcode != FetchOpcode::GetTextureWeights
@@ -705,6 +754,11 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
         instr.useCompLod && instr.lodBias != 0 && instr.dimension == TextureDimension::Texture2D;
     if (biasedLod)
         out += "Bias";
+    // nxcaa2014: a fetch that takes the gradients setGradientsH/V stored (2D in pixel shaders: all this game has).
+    const bool regGradients = instr.opcode == FetchOpcode::TextureFetch && isPixelShader && instr.useRegGradients &&
+        !instr.useRegLod && !biasedLod && instr.dimension == TextureDimension::Texture2D;
+    if (regGradients)
+        out += "Grad";
 #endif
 
 #ifdef RENUT_RECOMP
@@ -777,6 +831,8 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
         out += instr.useRegLod ? ", lod" : ", 0.0";
     if (biasedLod)
         print(", {:.4f}", instr.lodBias * 0.0625f);
+    if (regGradients)
+        out += ", gradH.xy, gradV.xy";
 #endif
 
     out += ").";
@@ -2720,6 +2776,8 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
     out += "\tfloat ps = 0.0;\n";
 #ifdef RENUT_RECOMP
     out += "\tfloat lod = 0.0;\n";
+    out += "\tfloat3 gradH = 0.0;\n";  // nxcaa2014: setGradientsH/V
+    out += "\tfloat3 gradV = 0.0;\n";
     if (!isPixelShader)
     {
         // Export targets with no host output: point size and memexport address/data.

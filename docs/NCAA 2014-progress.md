@@ -32,7 +32,9 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | 2026-12-05 | 6 | Audio stutter: XAudio threads and the game's mixer raised above the game threads; emulator 43 % -> 6 % missing audio requests; staged | waiting for the console |
 | 2026-12-05 | 6 | Register-diet codegen keys audited and on, 92 more copies; Switch build and switch check clean; emulator check cut short by a PC crash (NVIDIA driver error) after the team select; staged | waiting for the console |
 | 2026-12-05 | 6 | Console run of the register-diet build: plays, no errors; 30.3 fps mean (28.6 before), 7-12 % higher at matching draw counts, guest CPU -11 % per frame (not a controlled A/B) | done |
-| 2026-12-05 | 9 | Instrumented PGO+LTO build started (the user: "Yes do the (PGO+LTO) build") | in progress |
-| 2026-12-05 | 4 | Faded jersey numbers: cause found (the shader translator drops getGradients); fix after the running build | in progress |
+| 2026-12-05 | 9 | Instrumented PGO+LTO build done (exit 0); training package staged; the user waits for the jersey fix before the training run | done |
+| 2026-12-05 | 4 | Faded jersey numbers: the shader translator dropped getGradients; fixed, numbers draw complete on PC; Switch build with the new shaders being made | in progress |
+| 2026-12-05 | 6 | Grainy intro and demo videos: a wrong raw-copy rewrite in two machine copies (`sub_83231880`, `sub_8246B6C8`); tool fixed, copies patched; PC intro with every copy on: no marks; Switch build being made | in progress |
+| 2026-12-05 | 6 | Mixer (`sub_82BBCF00`, 26 % of its thread): native drafted outside the tree, not compiled; integration after the training run proposed | drafted |
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 5-11 | | not started |

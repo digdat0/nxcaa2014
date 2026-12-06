@@ -774,7 +774,7 @@ The `[renut] exponent adjust: ... which Renut does not apply` warning is out of 
 (`render/draw.cpp`) and `renutSigns` in `shader_common.h` applies it. It does not explain any picture bug; the message
 is to be corrected at the next source change.
 
-## Open: faded jersey numbers (cause found 2026-12-05, fix not yet made)
+## Faded jersey numbers (found and fixed on PC, 2026-12-05)
 
 Console and PC show jersey digits faded or half drawn, worst on white jerseys (user report). PC capture
 `out/pc_runs/pc_drill/capture_03_frame9363.rdc`, draw event 225, pixel shader `ps_3f6783c22b9fa3cd`: the digit and
@@ -796,6 +796,42 @@ To do (translator source, so after the running build): emit `getGradients` as in
 
 Not yet looked at: helmets with wrong colours or missing decals (whether any of the six shaders draws them is
 unchecked); grainy intro and demo videos with horizontal lines (new in the last two builds; very low priority).
+
+**Fix written (2026-12-05, after the instrumented Switch build; not yet verified):** `shader_recompiler.cpp` emits
+`getGradients`, keeps `setGradientsH/V` in `gradH` / `gradV`, and samples 2D pixel fetches with `useRegGradients`
+through `tfetch2DGrad` (`shader_common.h`). Translator source, so for the handoff (step 11).
+
+**Verified on PC (2026-12-05):** Exhibition run `out/pc_runs/jfix_off` (copies off): jersey numbers and name bars draw
+complete in close-ups and on the field; `exh3` (before) shows half digits. Not yet seen on deko3d or the console.
+
+### Grainy videos: a wrong rewrite in two machine copies (found and fixed 2026-12-05)
+
+The user: intro and demo videos grainy with horizontal lines, in-game videos fine. Captures: clean before the copies
+and under `banjo_cpu_verify` (the original's result used), small dashed marks in blocks with the copies. Detector:
+`out/bisect/dash_detect.py`.
+
+- Isolated on PC without a rebuild (the PC build is hooked): direct dispatch (`banjo_hot_guard_calls=0
+  --banjo_hot_guard_period=0`), 45 s of intro: all copies on, up to 1,919 marks a frame; only
+  `banjo_cpu_native_sub_83231880=false`, 0 in every frame. The guard also reported that copy once (`v9` differs, after
+  27 calls) and switched it off; a run in which it is not caught early keeps the broken output, and the Switch builds
+  (copies in place) have no guard.
+- Cause: `tools/ssasr_copy_rewrites.py` / `ssasr_native_gen.py`, the "raw" rewrite (a vector loaded and stored again
+  unchanged is copied as bytes). `writes_vector` knew only the `.u8/.u32/.f32/.u16` store forms, so a `vpkswss` /
+  `vctsxs` (`.s16`, `.s32`) between the load and the store went unseen and the store wrote the old bytes.
+- Fix: every mention of the register that is not a plain vector load now ends the rewrite. A scan of the generated
+  copies (`out/bisect/fix_stale_raw.py`) found 6 stale stores of 2,098: 2 in `sub_83231880` (the video) and 4 in
+  `sub_8246B6C8` (119 console samples; `vctsxs` results stored as the floats they came from; what that damaged on
+  screen is not known). The generated headers were patched in place; the next full post-codegen writes them with the
+  fixed tool. The tool comes from the base: handoff patch (step 11).
+- The other differences the guard logs in these runs (`830D2850`, `830D3BC0`, `83AD8C30`, `83B16340`, `83BE01D8`) are
+  one stored byte `0x7f` / `0xff`, the sign of a NaN as it appears, with no raw store in them; left on.
+
+**Instrumented PGO+LTO build:** done (exit 0), NRO sha256 `9a6b58604c59a40a...`, 224,929,120 bytes, ELF in
+`out\console_symbols\9a6b5860\`, staged in `out\console_test_pgo\switch\nxcaa2014\`. It carries the old shaders; the
+fixed `deko3d_glsl.bin` (version 1, read before the built-in one) goes beside it before the training run.
+
+**Installer:** its translator (`wasm/renut_hlsl`) has to be rebuilt from this port's sources, or an installed package
+would have the faded numbers again. Emscripten 6.0.11 goes in `E:\xbox360\NCAA14\tools\emsdk`.
 
 ### Helmets, first look (2026-12-05)
 

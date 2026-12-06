@@ -64,9 +64,14 @@ def body_of(fn, report=False):
 
 
 def writes_vector(line, v):
-    return re.search(r'simde_mm_store_(?:si128|ps)\((?:\(simde__m128i\*\))?' + re.escape(v) + r'\.(?:u8|u32|f32|u16), ', line) \
-        is not None or re.search(r'\b' + re.escape(v) + r' = ', line) is not None or \
-        re.search(r'\b' + re.escape(v) + r'\.(?:u8|u32|f32)\[', line) is not None and '=' in line.split(v)[1][:20]
+    """Can the line change register v? NCAA 2014-nx: every mention that is not a plain vector load of it counts. The
+    list of store forms this replaces missed .s16 / .s32 writes, so the raw rewrite stored a register's old bytes
+    after a vpkswss (sub_83231880, the intro and demo videos' dashed marks)."""
+    word = r'\b' + re.escape(v) + r'\b'
+    if re.search(word, line) is None:
+        return False
+    reads = r'simde_mm_load\w*\((?:\([\w ]+\*\))?\s*&?' + re.escape(v) + r'\.\w+(?:\[\d+\])?\)'
+    return re.search(word, re.sub(reads, '', line)) is not None
 
 
 SPLAT = re.compile(r'^(\s*)simde_mm_store_si128\(\(simde__m128i\*\)(\w+)\.u32, simde_mm_set1_epi32\(int\(((?:0x)?[0-9A-Fa-f]+)\)\)\);(.*)$')
