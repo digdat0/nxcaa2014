@@ -44,4 +44,7 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 5-11 | | not started |
 
-| 2026-12-06 | 9 | PGO+LTO release build: pgo-inplace merged from two training streams (--all), enut_release_shaders.py -P fix (Python 3.10); NRO 641240cf staged in out\console_test_release | needs console test (crash + fps) |
+| 2026-12-06 | 9 | PGO+LTO release build: pgo-inplace merged from two training streams (--all), enut_release_shaders.py -P fix (Python 3.10); NRO 641240cf staged in out\console_test_release | console-tested: plays, no crash, about 40 fps (GPU-bound) |
+| 2026-12-06 | 9 | Release NRO has no shaders built in: `deko3d_glsl.bin` must sit beside the NRO or the screen is black/white with audio only (installer must ship it) | lesson noted |
+| 2026-12-06 | 6 | Gameplay is GPU-bound (GPU 19-36 ms a frame, render thread 9-15 ms, 0 shader compiles in play); lower resolution rejected; GPU-profile build staged in out\console_test_gpuprofile | waiting for the console |
+| 2026-12-06 | 5 | Shader predictor brought in (tools from the base; cache tag kept at bnx4 for our NRO). Sample 598 records -> 9,232 predicted pipelines; 7,015 variants (883 recorded + predicted), 6.1 MB, version 2, 0 failed. Staged with the GPU-profile settings in out\console_test_predicted | waiting for the console |

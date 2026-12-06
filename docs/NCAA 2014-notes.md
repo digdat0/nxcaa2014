@@ -336,6 +336,22 @@ prompt, which blocks the capture script: opted out in `%APPDATA%\qrenderdoc\UI.c
   per game, and a dictionary trained on this port's cache. The NRO must have the version 2 reader before any release
   compresses. The user approved downloading the tools needed.
 
+## Shader prediction run (2026-12-06)
+
+- Tools fetched from the base repo's main branch into `out\predictor_dl` and copied into `tools/` (the older
+  `deko3d_variant_cache.py` is kept in `out\tools_backup_variant`). The newer cache tool says tag `bnx6`; our NRO's
+  `kCacheTag` and our uam build are `bnx4`, so `TAG` in the tool was set back to `bnx4` (a `bnx6` cache would be
+  ignored by this NRO). The NRO already has the version 2 (zstd dictionary) reader.
+- Sample: the 12052026-2012 console list (598 records, 150 of the 379 pixel shaders drawn; the recorded cache has 883
+  variants, 4.5 MB). Predicted 9,232 pipelines. Cuts (not calibrated for this game; ssasr-nx's numbers): score 0.0908
+  -> 2,883 stage variants, 0.02 -> 5,901, 0.0063 -> 6,697. Used 0.0063 with `--shipped-only --code-copy 4:6
+  --res-copies --res-odd-heights`. (`--code-copy 4:6` found 0 pairs: this game has no such fetch pairs.)
+- Result: `out\predict\deko3d_shaders_predicted.bin`, 7,015 variants (the recorded 883 kept), 6.1 MB, version 2,
+  dictionary trained on the recorded cache (4.8x, only 883 samples), 0 failed.
+- Not done yet: calibration of the cuts (needs a second, wider play list), a dictionary trained on the bigger cache,
+  and the pack's effect on the console (compiles, hitches, fps).
+- The release shader package `deko3d_glsl.bin` must be on the card beside the NRO (see the progress log).
+
 ## PC toolchain (this machine)
 
 `tools/pc_env.bat` expected VS 18 Build Tools, `C:\Python314` and MSYS2 clang64. Here: VS 2026 Build Tools installed
