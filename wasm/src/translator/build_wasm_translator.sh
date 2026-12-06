@@ -24,7 +24,10 @@ echo "em++: $(em++ --version | head -1)"
 XENOS=$BANJO_NX/app/thirdparty/reblue-XenosRecomp/XenosRecomp
 XXHASH_DIR=$BANJO_NX/sdk/thirdparty/xxHash
 FMT_DIR=$BANJO_NX/sdk/thirdparty/fmt/include
-em++ -std=c++20 -O2 -I"$XENOS/.." -I"$XENOS" -I"$FMT_DIR" -I"$XXHASH_DIR" -include "$HERE/renut_hlsl_pch.h" \
+# __FILE__ in the module's asserts: no folder of the PC that built it
+MAP=("-ffile-prefix-map=$BANJO_NX=port")
+command -v cygpath >/dev/null 2>&1 && MAP+=("-ffile-prefix-map=$(cygpath -m "$BANJO_NX")=port")
+em++ -std=c++20 -O2 "${MAP[@]}" -I"$XENOS/.." -I"$XENOS" -I"$FMT_DIR" -I"$XXHASH_DIR" -include "$HERE/renut_hlsl_pch.h" \
   -Wno-null-arithmetic -fms-extensions -DFMT_HEADER_ONLY -DXXH_INLINE_ALL -DRENUT_RECOMP \
   "$HERE/renut_hlsl_frontend.cpp" "$XENOS/shader_recompiler.cpp" -o "$OUT/renut_hlsl.mjs" \
   -sEXPORT_NAME=createRenutHlslModule -sEXPORT_ES6=1 -sMODULARIZE=1 -sINVOKE_RUN=0 -sEXIT_RUNTIME=0 \

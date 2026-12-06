@@ -558,6 +558,13 @@ float4 tfetch2DBias(uint resourceDescriptorIndex, uint samplerDescriptorIndex, f
         texCoord + offset / getTexture2DSize(resourceDescriptorIndex), bias), resourceDescriptorIndex, samplerDescriptorIndex);
 }
 
+// nxcaa2014: a fetch with the gradients setGradientsH/V stored (useRegGradients): NCAA 14's jersey names and numbers.
+float4 tfetch2DGrad(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float2 texCoord, float2 offset, float2 gradH, float2 gradV)
+{
+    return renutSigns(getTexture2D(resourceDescriptorIndex).SampleGrad(g_SamplerDescriptorHeap[samplerDescriptorIndex],
+        texCoord + offset / getTexture2DSize(resourceDescriptorIndex), gradH, gradV), resourceDescriptorIndex, samplerDescriptorIndex);
+}
+
 uint3 getTexture3DDimensions(Texture3D<float4> texture)
 {
     uint3 dimensions;
