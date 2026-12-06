@@ -40,6 +40,8 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | 2026-12-05 | 4 | Console: jersey numbers, helmets and intro/demo videos confirmed fixed by the user | done |
 | 2026-12-05 | 9 | Training run (`a1895a99`, instrumented LTO): two identical crashes in gameplay, guest heap free (`sub_824B9228`) reads unmapped `0x79AA35C5` on worker thread `F800016C`; not out of memory (guest memory flat at 624 MB, no failed commits); no crash in the 7 earlier log sets | investigating |
 | 2026-12-05 | 9 | Non-LTO, no-PGO build of the same sources (`da089364`) staged in `out/console_test_nolto` to separate LTO/instrumentation from the six restored raw stores | waiting for the console |
-| 2026-12-05 | 9 | Quit-to-menu crash: all builds incl. `f9628ede` crash; bad free `0x79AA35D0` never allocated; heap-free guard hook (`nxcaa_heap_free_guard`) added, PC boot clean, not reproduced on PC | needs console check |
+| 2026-12-05 | 9 | Quit-to-menu crash: all builds incl. `f9628ede` crash; bad free `0x79AA35D0` never allocated; heap-free guard hook (`nxcaa_heap_free_guard`) added, PC boot clean, not reproduced on PC; guard made reachable by `direct_calls.py --redo`; console build `d6a74961`: guard skips 79AA35D0, no crash | **confirmed fixed on console** |
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 5-11 | | not started |
+
+| 2026-12-06 | 9 | PGO+LTO release build: pgo-inplace merged from two training streams (--all), enut_release_shaders.py -P fix (Python 3.10); NRO 641240cf staged in out\console_test_release | needs console test (crash + fps) |

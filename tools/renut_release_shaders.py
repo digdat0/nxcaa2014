@@ -33,7 +33,7 @@ def package(glsl_dir, names, out_dir):
     os.makedirs(src)
     for n in names:
         shutil.copyfile(os.path.join(glsl_dir, n), os.path.join(src, n))
-    subprocess.run([sys.executable, '-P', os.path.join(ROOT, 'tools', 'deko3d_shader_package.py'), '--glsl', src,
+    subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'deko3d_shader_package.py'), '--glsl', src,
                     '--out', out_dir], check=True)
     shutil.rmtree(src)
 
@@ -93,7 +93,7 @@ def main():
         for k in keep:
             shutil.copyfile(os.path.join(a.glsl, by_lower[k]), os.path.join(src, by_lower[k]))
         # written into the release folder itself: its deko3d_glsl_switch.cpp .incbins the deko3d_glsl.bin beside it
-        subprocess.run([sys.executable, '-P', os.path.join(ROOT, 'tools', 'deko3d_shader_package.py'), '--glsl', src,
+        subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'deko3d_shader_package.py'), '--glsl', src,
                         '--out', a.out, '--raw'], check=True)
         shutil.rmtree(src)
         print(f'renut_release_shaders: {len(keep)} shaders the game makes at run time built into the NRO')
