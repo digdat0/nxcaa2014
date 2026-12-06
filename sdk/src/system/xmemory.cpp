@@ -10,6 +10,7 @@
  */
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <utility>
 
@@ -62,6 +63,56 @@ namespace rex::memory {
 uint32_t get_page_count(uint32_t value, uint32_t page_size, uint32_t page_size_shift) {
   return rex::round_up(value, page_size) >> page_size_shift;
 }
+
+// nxcaa2014 (2026-12-05): history of the guest virtual heaps' allocation calls, dumped by the crash report for the
+// pages around a faulting address (the quit-to-menu crash reads a heap header at 0x79AA35C5 that is not accessible).
+namespace {
+struct HeapHistEntry {
+  uint32_t seq;
+  uint32_t tid;
+  uint32_t heap_base;
+  uint32_t address;
+  uint32_t size;
+  uint32_t info;  // protect (or the allocation type, high half)
+  char op;
+};
+constexpr uint32_t kHeapHistSize = 8192;
+HeapHistEntry g_heap_hist[kHeapHistSize];
+std::atomic<uint32_t> g_heap_hist_next{0};
+
+void HeapHist(char op, uint32_t heap_base, uint32_t address, uint32_t size, uint32_t info) {
+  const uint32_t n = g_heap_hist_next.fetch_add(1, std::memory_order_relaxed);
+  HeapHistEntry& e = g_heap_hist[n % kHeapHistSize];
+  e.seq = n;
+  e.tid = uint32_t(rex::thread::current_thread_id());
+  e.heap_base = heap_base;
+  e.address = address;
+  e.size = size;
+  e.info = info;
+  e.op = op;
+}
+
+void DumpHeapHist(uint32_t fault) {
+  const uint32_t total = g_heap_hist_next.load(std::memory_order_relaxed);
+  const uint32_t first = total > kHeapHistSize ? total - kHeapHistSize : 0;
+  REXSYS_ERROR("Heap calls so far: {}; those within 2 MB of guest {:08X} (F fixed, A range, D decommit, R release, P protect):",
+               total, fault);
+  for (uint32_t n = first; n < total; ++n) {
+    const HeapHistEntry e = g_heap_hist[n % kHeapHistSize];
+    if (e.seq != n) {
+      continue;
+    }
+    // every call of the 0x70000000-0x7FFFFFFF stack range, and those within 2 MB of the fault elsewhere
+    const uint64_t lo = e.address, hi = uint64_t(e.address) + e.size;
+    const bool near_fault = !(hi + 0x200000 < fault || lo > uint64_t(fault) + 0x200000);
+    if (!near_fault && e.address < 0x70000000) {
+      continue;
+    }
+    REXSYS_ERROR("  #{} thread {:X} {} {:08X}+{:X} info {:X} (heap {:08X})", e.seq, e.tid, e.op, e.address, e.size,
+                 e.info, e.heap_base);
+  }
+}
+}  // namespace
 
 /**
  * Memory map:
@@ -635,6 +686,12 @@ static void* RexGmShadowFor(uint64_t window_address) {
 }
 #endif
 
+// True when `address` (4 bytes) of the guest window starting at `virtual_membase` is committed and readable on the host.
+// Never faults (used by the guard on the title's heap free, app/src/cpu/nxcaa_heap_free_guard.cpp).
+extern "C" bool RexGuestReadable(const uint8_t* virtual_membase, uint32_t address) {
+  return RexGmShadowFor(reinterpret_cast<uint64_t>(virtual_membase) + address) != nullptr;
+}
+
 namespace {
 /*
  * Guest-side report for an unhandled guest access violation.
@@ -740,6 +797,60 @@ bool Memory::AccessViolationCallback(std::unique_lock<std::recursive_mutex> glob
         rex::thread::current_thread_id());
 #if REX_PLATFORM_SWITCH || REX_PLATFORM_WIN32  // port 193: the PC too
     DumpGuestCrashContext(virtual_membase_);
+    DumpHeapHist(virtual_address);
+    if (heap) {
+      uint32_t prot = 0;
+      const bool known = heap->QueryProtect(virtual_address, &prot);
+      REXSYS_ERROR("Heap {:08X} (page size {:X}) says guest {:08X}: known {}, protect {:X}", heap->heap_base(),
+                   heap->page_size(), virtual_address, known, prot);
+      // who holds the pointer: every committed, readable guest word equal to the block (r5 of the free) or the page
+      {
+        const uint32_t needle = (virtual_address + 0xB) & ~0xFu;  // 0x79AA35C5 -> 0x79AA35D0
+        const uint32_t be = ((needle & 0xFF) << 24) | ((needle & 0xFF00) << 8) | ((needle >> 8) & 0xFF00) | (needle >> 24);
+        int hits = 0;
+        for (uint64_t pg = 0; pg < 0x80000000ull && hits < 12; pg += 0x1000) {
+          // the shadow alias is always mapped (null where nothing is committed), so the scan cannot fault
+          const uint32_t* w = static_cast<const uint32_t*>(
+              RexGmShadowFor(reinterpret_cast<uint64_t>(virtual_membase_ + pg)));
+          if (!w) {
+            continue;
+          }
+          for (uint32_t i = 0; i < 0x400 && hits < 12; ++i) {
+            if (w[i] == be) {
+              const uint32_t at = uint32_t(pg) + i * 4;
+              ++hits;
+              REXSYS_ERROR("  the pointer {:08X} is stored at guest {:08X}; words around it:", needle, at);
+              for (int k = -8; k < 8; k += 4) {
+                const uint32_t a = at + k * 4;
+                uint32_t v0 = 0, v1 = 0, v2 = 0, v3 = 0;
+                if (a >= 0x80000000u - 16 || !ReadGuest32(virtual_membase_, a, &v0)) continue;
+                ReadGuest32(virtual_membase_, a + 4, &v1);
+                ReadGuest32(virtual_membase_, a + 8, &v2);
+                ReadGuest32(virtual_membase_, a + 12, &v3);
+                REXSYS_ERROR("    {:08X}: {:08X} {:08X} {:08X} {:08X}", a, v0, v1, v2, v3);
+              }
+            }
+          }
+        }
+        REXSYS_ERROR("  pointer scan: {} places hold {:08X}", hits, needle);
+      }
+      // the heap's view of 0x70000000-0x7FFFFFFF in 64 KB steps, as runs of equal protection
+      uint32_t run_start = 0x70000000, run_prot = 0xFFFFFFFF;
+      for (uint64_t a = 0x70000000; a <= 0x80000000ull; a += 0x10000) {
+        uint32_t p = 0xFFFFFFFE;
+        if (a < 0x80000000ull) {
+          uint32_t q = 0;
+          p = heap->QueryProtect(uint32_t(a), &q) ? q : 0xFFFFFFFD;
+        }
+        if (p != run_prot) {
+          if (run_prot != 0xFFFFFFFF && run_prot != 0) {
+            REXSYS_ERROR("  guest {:08X}-{:08X} protect {:X}", run_start, uint32_t(a) - 1, run_prot);
+          }
+          run_start = uint32_t(a);
+          run_prot = p;
+        }
+      }
+    }
 #endif
     return false;
   }
@@ -1662,6 +1773,7 @@ bool BaseHeap::AllocFixed(uint32_t base_address, uint32_t size, uint32_t alignme
                 page_count << page_size_shift_);
   }
 
+  HeapHist('F', heap_base_, base_address, size, (allocation_type << 24) | protect);
   return true;
 }
 
@@ -1850,10 +1962,12 @@ bool BaseHeap::AllocRange(uint32_t low_address, uint32_t high_address, uint32_t 
   }
 
   *out_address = heap_base_ + (start_page_number << page_size_shift_);
+  HeapHist('A', heap_base_, *out_address, page_count << page_size_shift_, (allocation_type << 24) | protect);
   return true;
 }
 
 bool BaseHeap::Decommit(uint32_t address, uint32_t size) {
+  HeapHist('D', heap_base_, address, size, 0);
   const PageAccessChange page_access_change;  // sasrt-nx (2026-11-20, sasrt_rt2_readable_memo)
   uint32_t page_count = get_page_count(size, page_size_, page_size_shift_);
   uint32_t start_page_number = (address - heap_base_) >> page_size_shift_;
@@ -1913,6 +2027,7 @@ bool BaseHeap::Release(uint32_t base_address, uint32_t* out_region_size) {
   if (out_region_size) {
     *out_region_size = (base_page_entry.region_page_count << page_size_shift_);
   }
+  HeapHist('R', heap_base_, base_address, base_page_entry.region_page_count << page_size_shift_, 0);
 
   // Release from host not needed as mapping reserves the range for us.
   // TODO(benvanik): protect with NOACCESS?
@@ -1959,6 +2074,7 @@ bool BaseHeap::Protect(uint32_t address, uint32_t size, uint32_t protect, uint32
     REXSYS_ERROR("BaseHeap::Protect failed due to zero size");
     return false;
   }
+  HeapHist('P', heap_base_, address, size, protect);
 
   // From the VirtualProtect MSDN page:
   //

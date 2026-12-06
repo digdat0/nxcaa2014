@@ -856,3 +856,24 @@ tests need the newer Node that came with Emscripten (24.19), not the PC's Node 2
 - The console report ("single colours, decals sometimes missing") is not reproduced yet. Needed: which team and
   uniform looked wrong, to capture the same one on PC; if PC draws it right, the fault is on the deko3d side (compare
   the open intermittent pale shells in the emulator, above).
+
+## Quit-to-menu crash (console, 2026-12-05)
+
+- Report: three crashes when quitting a running drill/game back to the main menu (training run `a1895a99`, then the
+  non-LTO `da089364`, three diagnostic builds, and the older `f9628ede` from before the raw-store fixes: all crash).
+  Deterministic: same fault address, same stack data. Not LTO/PGO, not the restored raw stores, not memory (flat at
+  624 MB committed, no failed commits), not a thread-stack guard page.
+- Cause as far as found: guest `sub_824B9228` (the title's statically linked RtlFreeHeap, heap `0x40000618`) is called
+  with block `0x79AA35D0` on a long-lived worker thread. It reads the header flag byte at block-16+5 = `0x79AA35C5`,
+  which lies in the 0x70000000-0x7EFFFFFF range this port keeps for thread stacks and is never mapped. The heap-call
+  history (1403 calls) has nothing near it; a scan of all guest memory finds no place holding the pointer, so it is
+  computed in a register. The generated code keeps no link register, so the guest caller is not recoverable from a
+  backtrace. Likely a stale or wild pointer that the console's address space happens to tolerate.
+- Diagnostics added (no behaviour change): a heap-call history, the pointer scan and a protect map printed in the
+  access-violation report (`sdk/src/system/xmemory.cpp`).
+- Fix (guard, to be confirmed on the console): `app/src/cpu/nxcaa_heap_free_guard.cpp` hooks `sub_824B9228` and, when
+  the block header is not committed host memory (so it cannot be a block the game allocated), skips the free and
+  returns TRUE. Real blocks are always mapped, so every other free runs the game's code unchanged.
+  Switch `nxcaa_heap_free_guard = false` to A/B. The first 16 skips are logged.
+- PC: could not reproduce. The scripted run reaches an exhibition or a Nike drill depending on timing (the start of the
+  game varies by minutes), and the pause menu was not reached; a 100 s boot with the guard shows no skips and no crash.
