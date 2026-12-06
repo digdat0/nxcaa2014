@@ -877,3 +877,10 @@ tests need the newer Node that came with Emscripten (24.19), not the PC's Node 2
   Switch `nxcaa_heap_free_guard = false` to A/B. The first 16 skips are logged.
 - PC: could not reproduce. The scripted run reaches an exhibition or a Nike drill depending on timing (the start of the
   game varies by minutes), and the pause menu was not reached; a 100 s boot with the guard shows no skips and no crash.
+
+### Quit-to-menu crash: confirmed fixed (console, 2026-12-06)
+The first guard build (4d218ddf) did not fire: tools/direct_calls.py had turned 13 generated calls of sub_824B9228 into
+direct __imp__ calls, which skip a hook (tools/hook_bypass_check.py reported it). After `direct_calls.py --redo` the
+guard is reached. Console log (NRO d6a74961, quitting a game and a drill): "[nxcaa_heap_free_guard] free of unmapped
+block 79AA35D0 (heap 40000000, flags 0) skipped" twice (the same block both times), no crash, play continued.
+Lesson: after adding a hook, run tools/hook_bypass_check.py (post_codegen in full) before building.
