@@ -1001,3 +1001,14 @@ the picture in the off half; diagnostics only, never on in play.
 
 ### Resolve copies: the base already has the shortcut, it is off (2026-12-06)
 The 1928 log's colour hand-over line (banjo_deko3d_color_handover, on) shows in play, per 10 s: about 5,200-5,900 resolves not drawn, but 3,000-4,100 drawn after all, 2,600-3,600 of those because a draw writes the target while the resolve is still in its image. Our post chain draws over the resolved target, so the hand-over gives up and copies. The base carries the fix, dmc_renut_handover_fullscreen_take (draw.cpp, off by default): an opaque, unblended, untested full-viewport rectangle over a handed target takes the image instead of copying it first. It is not exact in principle (the rectangle's own corners are not checked), so it stays a separate config and the user's decision. The key is compiled into both staged NROs (checked in the binaries). Staged: out/console_test_take/switch/nxcaa2014/renut.toml (release NRO, the key on, GPU profile on). Expected gain: up to the colour resolves of the post chain (the resolves line was 3.8 ms of the timed frame). Unverified until the console run.
+
+### What else the logs say: prioritised list (2026-12-06, logs 1311, 1528, 1928)
+Gameplay is GPU-bound: frame 24-27 ms, GPU 20-23 ms, render thread 10-12 ms (1,432 draws a frame, 97.5 % on the fast path). Swap interval 1, three images; menus hold 60 fps (GPU 7.5 ms).
+1. Full-screen take (dmc_renut_handover_fullscreen_take): 2,600-3,600 colour resolves a 10 s are drawn only because a draw writes the target. Staged, the user tests. Then make it exact (corner check or a shader list).
+2. Clock sweep: says whether the 15 full-screen passes (861FBA37 3.0 ms and others) are core- or memory-bound.
+3. The long tail: the 24 listed shaders add up to about 21 of 28 ms in the timing mode; about 7 ms is hundreds of small draws not listed. Raise the profile's list length (needs a rebuild), then look at the scene draws (stadium, players, crowd).
+4. Depth resolves (0.43-0.5 ms): 200-386 a 10 s drawn after all because a draw writes depth or stencil. Small.
+5. Frame-time spikes (1 % low 9-15 fps, longest 80-140 ms): GPU-bound scene changes, plus a few frames with GPU and render both normal (the game thread). Slow SD reads on one streaming thread: 283 reads over 16 min, median 12 ms, 16 over 30 ms (qkl_stream.AST, qkl_cache.AST). Check whether the game waits on them before acting.
+6. CPU (machine copies, mixer native, CG-13): the render thread and guest CPU are not the limit until the GPU is under about 16 ms. Later.
+7. Latency: input to present 44-79 ms, a queue behind the GPU-bound frames; falls with the frame time.
+8. Hygiene: "exponent adjust" warning (804 binds a 10 s, all negative; values may be 2^adjust too small, check where); 24 harmless failed opens of cache:\Replays; merge the 1856 shader cache into the predicted v1 cache before release.
