@@ -79,6 +79,44 @@ void RexSwitchApmApply(void);
 
 extern "C" const char* RexAppBuildStamp(void);  // port 193 (TFU-nx's): src/build_stamp.cpp
 
+// nxcaa2014 (2026-12-06, the user: "build the options into a menu pressing - button so i can toggle without editing
+// config"): a "GPU test" row at the top of the game menu's Settings tab. Each choice holds one GPU ceiling diagnostic
+// (banjo_renut_ab_target 400-415, renut_engine/gpu/banjo_renut_tuning.cpp) OFF until it is set back to Off: the work
+// is skipped, so the picture differs. Applies at once; never written to the player's file (every choice's toml is 0).
+static void NxcaaGpuTestRows(std::vector<blur::GameMenuDialog::Setting>& rows, int /*language_row*/,
+                             const std::string& /*file*/) {
+    static const struct { const char* label; const char* raw; } kChoices[] = {
+        {"Off (normal picture)", "0"},
+        {"No colour resolves (414)", "414"},
+        {"No depth resolves (415)", "415"},
+        {"No post chain, top 5 shaders (413)", "413"},
+        {"Skip 861FBA37 edge pass (400)", "400"},
+        {"Skip C4DF27BD (401)", "401"},
+        {"Skip 4C021E9D (402)", "402"},
+        {"Skip EF462022 (403)", "403"},
+        {"Skip D010BFD1 (404)", "404"},
+        {"Skip near-zero-pixel group (412)", "412"},
+        {"Skip D81E24BE (405)", "405"},
+        {"Skip 3ED0D30D (406)", "406"},
+        {"Skip 3F6783C2 (407)", "407"},
+        {"Skip 07C57339 (408)", "408"},
+        {"Skip DDF779F7 (409)", "409"},
+        {"Skip CA49C1DB (410)", "410"},
+        {"Skip 573DB6DC (411)", "411"},
+    };
+    blur::GameMenuDialog::Setting r;
+    r.label = "GPU test (picture changes)";
+    r.key = "banjo_renut_diag_hold";
+    r.help = "nxcaa2014 diagnostic: skips one kind of GPU work to measure what it costs (the picture is wrong while "
+             "on). Pick one, play 30 seconds, change. Read the GPU ms in the log. Needs no A/B list in renut.toml.";
+    r.restart = false;
+    r.always_in_file = false;
+    for (const auto& c : kChoices)
+        r.choices.push_back({c.label, c.raw, "0"});
+    r.default_choice = 0;
+    rows.insert(rows.begin(), std::move(r));
+}
+
 class RenutApp : public rex::ReXApp {
 public:
     RenutApp(rex::ui::WindowedAppContext& ctx, std::string_view name, rex::PPCImageInfo info)
@@ -153,6 +191,7 @@ public:
         RegisterShaderPrepScreen(drawer);
         // blur-nx (2026-11-18, the user's request): the game menu. Attached for good (its constructor adds it), it
         // asks for no ImGui frame while closed (WantsFrame), so the drawer builds none for it then.
+        blur::SetGameMenuRows(&NxcaaGpuTestRows);  // before the menu is first drawn
         game_menu_ = std::make_unique<blur::GameMenuDialog>(drawer, config_path(), [this] { return runtime(); },
                                                             [this] { return immediate_drawer(); });
 #if !REX_PLATFORM_SWITCH

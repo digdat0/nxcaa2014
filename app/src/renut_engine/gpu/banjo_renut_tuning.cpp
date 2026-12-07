@@ -373,6 +373,25 @@ REXCVAR_DEFINE_STRING(banjo_renut_smaa_after_ps, "981A6A58F2ABFA42", "Banjo/Enha
                       "banjo_renut_smaa: pixel shaders (16-digit hex hashes, comma separated) whose draw is the frame's "
                       "final composite; SMAA runs on its target right after it, once a frame. N&B: 981A6A58F2ABFA42, "
                       "the bloom and depth-of-field composite before the HUD (emulator trace of 2026-10-21)");
+// nxcaa2014 (2026-12-06, GPU ceiling diagnostics; NOT for play): the in-run A/B targets 400-415 turn work off for the
+// off half so the GPU time a frame of the two halves shows what removing it would save (a ceiling, not a change that
+// ships: the picture differs in the off half). 400-411 skip the draws of the pixel shader at that place in this list,
+// 412 the draws of every shader from the sixth on (the near-zero-pixel group), 413 the first five (the post chain),
+// 414 the colour resolves (no copy at all), 415 the depth resolves. Hashes: 16 hex digits, comma separated.
+REXCVAR_DEFINE_STRING(banjo_renut_diag_skip_ps,
+                      "861FBA37CA9C1A4D,C4DF27BD64DA14A4,4C021E9D96E41188,EF462022CBC45650,D010BFD16EDAF045,"
+                      "D81E24BE3E080A93,3ED0D30D7CA1A999,3F6783C22B9FA3CD,07C573399EB4959D,DDF779F7F7E41541,"
+                      "CA49C1DB2C6B9628,573DB6DCF09FF392",
+                      "Banjo/Diagnostics",
+                      "nxcaa2014 GPU ceiling diagnostics: the pixel shaders banjo_renut_ab_target 400-413 skip the draws of "
+                      "in their off half (400-411 the one at that place in the list; 412 the sixth on; 413 the first five). "
+                      "Only used with those targets; the picture differs in the off half");
+// nxcaa2014 (2026-12-06, the user: "build the options into a menu pressing - button so i can toggle without editing
+// config"): the game menu's "GPU test" row sets this live. A target number (400-415 here, any other A/B target too)
+// is held OFF for good, until the row is set to 0. Ignored while banjo_renut_ab_target(s) is in use.
+REXCVAR_DEFINE_INT32(banjo_renut_diag_hold, 0, "Banjo/Diagnostics",
+                     "nxcaa2014: hold this A/B target in its off half (the game menu's GPU test row). 0: none. The picture "
+                     "differs while one is held; not saved to the player's file");
 // banjo-nx (2026-10-21, internal resolution, the user's request; sa2-nx and Peggle 2 switch resolution by mode too).
 REXCVAR_DEFINE_INT32(banjo_renut_render_height_handheld, 720, "Banjo/Enhancements",
                      "NOT exact, the user's request (2026-10-21): on deko3d, the height of the 3D image in handheld mode: "
@@ -1128,6 +1147,16 @@ double ProcessCpuMs() {
 
 const char *AbName(int target) {
   switch (target) {
+  case 400: return "DIAG skip PS #0 861FBA37 (post, FXAA-like)";
+  case 401: return "DIAG skip PS #1 C4DF27BD";
+  case 402: return "DIAG skip PS #2 4C021E9D";
+  case 403: return "DIAG skip PS #3 EF462022";
+  case 404: return "DIAG skip PS #4 D010BFD1";
+  case 405: case 406: case 407: case 408: case 409: case 410: case 411: return "DIAG skip PS #5-11 (list order)";
+  case 412: return "DIAG skip PS #5-11 together (near-zero-pixel draws)";
+  case 413: return "DIAG skip PS #0-4 together (post chain)";
+  case 414: return "DIAG skip colour resolves (no copy)";
+  case 415: return "DIAG skip depth resolves";
   case 1: return "banjo_renut_precise_barriers";
   case 2: return "render thread pin (banjo_ring_core)";
   case 3: return "banjo_renut_shared_dedupe";
@@ -1882,6 +1911,18 @@ void StatsRenderThreadFrame(double busy_ms) {
   }
   if (apply)
     AbApply(target, half == 1);
+  {  // nxcaa2014: the game menu's held target (only with no A/B run configured; this runs on the render thread)
+    static int held = 0;
+    const int want = target == 0 ? REXCVAR_GET(banjo_renut_diag_hold) : 0;
+    if (want != held) {
+      if (held)
+        AbApply(held, true);
+      if (want)
+        AbApply(want, false);
+      REXLOG_INFO("[diag] hold: target {} -> {} ({})", held, want, want ? AbName(want) : "none");
+      held = want;
+    }
+  }
 }
 
 void StatsGpuFrame(double ms) {
@@ -1947,6 +1988,7 @@ bool SmaaOn() {
 int SmaaQuality() { return REXCVAR_GET(banjo_renut_smaa_quality); }
 double SmaaThreshold() { return REXCVAR_GET(banjo_renut_smaa_threshold); }
 std::string SmaaAfterPsList() { return REXCVAR_GET(banjo_renut_smaa_after_ps); }
+std::string DiagSkipPsList() { return REXCVAR_GET(banjo_renut_diag_skip_ps); }
 int32_t SmaaCompareSeconds() { return REXCVAR_GET(banjo_renut_diag_smaa_compare_s); }
 void CountExpAdjust(int adjust) {
   Bump(g_exp_adjust[0], 1);

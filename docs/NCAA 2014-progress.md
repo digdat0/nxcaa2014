@@ -44,7 +44,14 @@ Details and reasons are in `NCAA 2014-notes.md`.
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 5-11 | | not started |
 
-| 2026-12-06 | 9 | PGO+LTO release build: pgo-inplace merged from two training streams (--all), enut_release_shaders.py -P fix (Python 3.10); NRO 641240cf staged in out\console_test_release | console-tested: plays, no crash, about 40 fps (GPU-bound) |
+| 2026-12-06 | 9 | PGO+LTO release build: pgo-inplace merged from two training streams (--all), 
+enut_release_shaders.py -P fix (Python 3.10); NRO 641240cf staged in out\console_test_release | console-tested: plays, no crash, about 40 fps (GPU-bound) |
 | 2026-12-06 | 9 | Release NRO has no shaders built in: `deko3d_glsl.bin` must sit beside the NRO or the screen is black/white with audio only (installer must ship it) | lesson noted |
 | 2026-12-06 | 6 | Gameplay is GPU-bound (GPU 19-36 ms a frame, render thread 9-15 ms, 0 shader compiles in play); lower resolution rejected; GPU-profile build staged in out\console_test_gpuprofile | waiting for the console |
 | 2026-12-06 | 5 | Shader predictor brought in (tools from the base; cache tag kept at bnx4 for our NRO). Sample 598 records -> 9,232 predicted pipelines; 7,015 variants (883 recorded + predicted), 6.1 MB, version 2, 0 failed. Staged with the GPU-profile settings in out\console_test_predicted | waiting for the console |
+| 2026-12-06 | 5 | Predicted cache first run (1518) did not load: version 2 (zstd) is not read by this NRO; converted to version 1 (7,015 variants, 27 MB). Rerun (1528): 7,019 variants read in 438 ms, 4 compiles at boot (same as before), none in play; gameplay still GPU-bound, about 33-40 fps, GPU 19-36 ms a frame, same as 1504 | done: prediction gives no gameplay gain; GPU work next |
+| 2026-12-06 | 6 | RenderDoc (existing PC gameplay capture, Dec 4 build): 5 full-frame resolves all read later, none skippable; draw 8899 is a real filter, not a no-op; ping-pong targets would remove copies (not tried). Fresh capture with the current build needed to find 861FBA37 | analysis |
+| 2026-12-06 | 6 | GPU static analysis (cost per shaded pixel): resolves at the copy floor, 861FBA37 about 4x a plain draw, about 4.2 ms in near-zero-pixel draws; ceiling diagnostics (A/B 400-415) drafted, not built | drafted |
+| 2026-12-06 | 6 | GPU test menu row (L+R+- opens the game menu; first row holds one diagnostic off live, no config edit); built, console run 1928: all 17 holds logged | done |
+| 2026-12-06 | 6 | Console diag run (1928): per-shader GPU table of live play (about 24-28 ms a frame in the timing mode): colour+depth resolves about 4.3, 861FBA37 about 3.0-3.2 (one 1280x720 draw), C4DF27BD 1.6, D010BFD1 1.3-2.4, 4C021E9D 0.9-1.2; skip-toggle totals too noisy (scene swings 17-37 ms) | analysis |
+| 2026-12-06 | 6 | 861FBA37 is already specialised by the base (plain-fetch spec, 396 pipelines in 10 s), so no dead conversion code to bake; 9 bilinear fetches at about 3.2 ns/px look texture-rate bound. Pixel-identical shader cuts are small; the big item is the resolve copies (ping-pong), a risky renderer change | decision pending |

@@ -900,3 +900,101 @@ direct __imp__ calls, which skip a hook (tools/hook_bypass_check.py reported it)
 guard is reached. Console log (NRO d6a74961, quitting a game and a drill): "[nxcaa_heap_free_guard] free of unmapped
 block 79AA35D0 (heap 40000000, flags 0) skipped" twice (the same block both times), no crash, play continued.
 Lesson: after adding a hook, run tools/hook_bypass_check.py (post_codegen in full) before building.
+
+## GPU cost analysis (2026-12-06, logs 1504 / 1518 / 1528)
+
+Console baseline (1504, own cache of 961 variants): gameplay about 33 fps, GPU mean 26.4 ms a frame (19-36), render
+thread 9-17 ms, 2-4 compiles. Top costs: resolves 4.45 ms (about 18 colour resolves a frame), pixel shader 861FBA37CA9C1A4D
+(2.84 ms, the edge-detect / blur post pass, five conversion-branched taps), C4DF27BD64DA14A4 1.7 ms, EF462022CBC45650 1.3 ms.
+
+Predicted shader cache: the first try (1518) loaded only the user's old 450 variants: our NRO reads cache version 1
+only, and the predictor's output was version 2 (zstd, from --dksh-dict). The reader would also have cut such a file down
+to its header (LoadCache truncates after the last whole record). Converted to version 1 (7,015 variants, 27 MB). Rerun
+(1528): 7,019 variants read in 438 ms, 4 compiles at boot, none in play; gameplay unchanged (33-40 fps, GPU 19-36 ms).
+Compiles were never the gameplay limit. Lesson: do not pass --dksh-dict for this NRO.
+
+RenderDoc, PC capture out/pc_runs/crowd_exh/capture_01_frame10444.rdc (Dec 4 build, exhibition gameplay, 2,050 draws):
+ - pass 4: 1,538 draws into the 1280x720 RGBA16F scene; pass 17: 353 UI draws into the 1280x720 RGBA8 target.
+ - Between them a post chain: depth copy to R32F, tone/convert to R10A2, 640x360 bloom/shadow passes, 160x90, then a
+   blur ladder 640x360 -> 320x180 -> 80x45 and back, five full-frame resolves (events 8565, 8664, 8675, 8784, 8890 and
+   10205 to the present pass).
+ - Every full-frame resolve copy is read by a later draw that also writes the same target (8672, 8735, 8887, 8899): the
+   copies exist because a draw cannot sample the image it writes. None is unread, so none can be skipped. The saving
+   would be a ping-pong target (draw into the copy's image instead of copying), which removes a full-frame copy
+   (about 0.25 ms each on the console) but changes which image later draws expect: a larger renderer change, not tried.
+ - Draw 8899 (a full-screen 3-vertex draw reading the copy of the target it writes) is NOT an identity: it differs from
+   its input by up to 123 levels in 12 % of pixels (mean 1.2), so it is a real filter and cannot be dropped.
+ - The capture has no GPU labels (shader hashes), so 861FBA37 cannot be located in it. This capture is also older than
+   the current build. A fresh gameplay capture with the current build (PC, RenderDoc) is the next step before changing
+   the post shaders or the resolves.
+
+### GPU static analysis: what is expensive (2026-12-06, from logs 1528 block at 22.7 ms a frame)
+
+Static look at the compiled variants (out/deko3d_shaders/glsl_opt, dksh) against the measured pass times. Cost per
+shaded pixel (ms / M pixels shaded, the log's own numbers):
+
+- resolves 0.78 ms per 0.92 M px = 0.85 ns/px: the bandwidth floor of a full-frame copy (about 5.5 per frame, 3.96 ms)
+- 2011AB2B blended full-screen 0.7 ns/px (a plain blend; the floor for any full-screen draw)
+- D010BFD1 1.5 ns/px (45.6 draws), 4C021E9D 1.8, C4DF27BD 1.8
+- EF462022 3.1 ns/px (dksh 26 KB), 861FBA37 3.6 ns/px (dksh 15 KB, 3.29 ms for one draw)
+
+861FBA37 is an FXAA-style edge pass: the centre tap plus four half-pixel diagonal taps of texture 0, then a second
+group of four fetches (textures 1 and 2) down the other branch. The five sample conversions are guarded by uniform
+branches (g_sasrtConv0..2, g_sasrtPlainFetch); the texture size is recomputed per tap from a uniform or textureSize.
+It costs about 4x a plain full-screen draw, so it is ALU/register bound rather than fetch bound (only 9 fetches). The
+dead conversion code (about 40 lines per tap) is the likely cause (live registers, 15 KB of code); baking the
+constants into the variant is worth trying but the ceiling is unmeasured: if it reached 1.5 ns/px it saves about 1.9 ms.
+
+Third group not seen before: about 1,000 draws a frame that shade almost no pixels (D81E24BE 313 draws, 3ED0D30D, 3F6783C2,
+07C57339, DDF779F7, CA49C1DB, E4BBE935, 31F55F16 ...) cost about 4.2 ms together. Per-draw front-end/vertex cost
+rather than pixel cost; not yet examined (likely depth-only or occluded draws).
+
+Targets by size: resolves 3.96 (ping-pong target removal, ceiling about 3.4), 861FBA37 3.29, the tiny-pixel draws 4.2,
+C4DF/4C02/EF46 3.6 together. Needed from the console to confirm ceilings: the clock sweep and ceiling toggles run.
+
+### GPU ceiling diagnostics (drafted 2026-12-06, NOT built or run)
+
+In-run A/B targets 400-415 (banjo_renut_ab_target / banjo_renut_ab_targets) that turn work OFF in the off half, so the two
+halves' GPU ms a frame ("[renut A/B]" lines, summed by tools/ab_halves.py) give the most each piece could save. They change
+the picture in the off half; diagnostics only, never on in play.
+
+- 400-411: draws of the pixel shader at that place in `banjo_renut_diag_skip_ps` are not drawn (default list: 861FBA37,
+  C4DF27BD, 4C021E9D, EF462022, D010BFD1, then the near-zero-pixel group D81E24BE, 3ED0D30D, 3F6783C2, 07C57339,
+  DDF779F7, CA49C1DB, 573DB6DC). 412: the sixth on together. 413: the first five together (post chain).
+- 414: the colour resolve is not done at all (render/draw.cpp, in the resolve chain before DrawResolveCopy). 415: ResolveDepth
+  returns at once.
+- The skip is at the top of DrawStateLocked (before the fast path; the sasrt inert-draw skip sits there too), so fast-path
+  draws are caught. Sources changed: banjo_renut_tuning.cpp/.h (cvar, accessor, AbName), render/draw.cpp. Not compiled yet.
+- Run config: out/console_test_diag/switch/nxcaa2014/renut.toml (ab_s 6, nine targets, a lap of 108 s; at least four laps
+  in live play). Needs an NRO built from these sources. GPU clock sweep: a second run of the same config with the GPU
+  clock raised by the user's own tool; a pass that does not speed up is bandwidth bound.
+
+### GPU test menu row (2026-12-06, the user: "build the options into a menu ... so i can toggle without editing config")
+- The base's game menu (game_menu.cpp) already opens by a button combo (input_menu_combo; + closes it). A bare - is the
+  game's own Back button, so the diag config sets L+R+MINUS. Opening blocks the game's input until the buttons are up.
+- renut_app.h: NxcaaGpuTestRows (set with blur::SetGameMenuRows) adds a first Settings row "GPU test" with 17 choices
+  (Off, 414, 415, 413, 400-404, 412, 405-411). It sets the new cvar banjo_renut_diag_hold live (SetFlagByName).
+- banjo_renut_tuning.cpp: the render thread's per-frame tick holds that target OFF through AbApply (and back to on when
+  the row returns to Off), logging "[diag] hold: target A -> B". Ignored while banjo_renut_ab_target(s) is set.
+- Not written to the player's file: every choice's toml value is 0 (the menu removes the key at the default).
+- Reading a run: the "GPU profile: X ms per frame" lines (10 s) between two "[diag] hold" marks. Settle 10 s after a
+  change before reading. NOT compiled or run yet.
+
+### Console diagnostic run 1928 (2026-12-06): what it showed
+- The game menu (L+R+MINUS) and the GPU test row work on the console: every hold (414, 415, 413, 400-404, 412, 405-411, Off)
+  logged "[diag] hold". Per-shader timing mode runs at about 4 fps, so only the per-shader ms table is usable, not fps.
+- Skip-toggle totals are unusable: a gameplay window swings between about 17 and 37 ms with the scene, and each hold got
+  1-6 windows. Use the per-shader table, or the in-run alternating A/B over many laps.
+- Typical window (24-25 ms): resolves 3.8-3.9 ms (5.1 M px, 0.75 ns/px, the copy floor), 861FBA37 3.0-3.2 ms (one 0.92 M px
+  draw, 3.3 ns/px), C4DF27BD 1.63-1.69, D010BFD1 1.6-2.4 (50-70 draws), 4C021E9D 0.9-1.2, 573DB6DC 0.8-1.1 (107 draws),
+  EF462022 0.65-0.72, 4C545E2A (160x90) 0.5-0.65, FEC3EF5B (320x180) 0.48, depth resolves 0.49, present 0.48.
+- Correction to the static analysis above: 861FBA37 is NOT carrying dead conversion code in play. The base's plain-fetch
+  specialisation (sasrt_gpu_plain_fetches, 396 pipelines in 10 s) folds the sign/gamma/exponent blocks for plain fetches
+  as spec constants of the draw; the glsl_opt file is the generic variant. What is left is 9 bilinear fetches and the
+  filter ALU: 3.3 ns/px is about the texture rate of a handheld-clock Maxwell (about 8 bilinear texels a clock at 460 MHz),
+  so it is likely texture-bound, not ALU-bound. Unconfirmed: needs the clock sweep (core vs memory clock).
+- Consequence: no single pixel-identical shader fix is worth several ms. The GPU frame is about 15 full-screen passes at
+  0.5-3 ms plus 5.5 full-frame resolve copies (3.8 ms). The largest pixel-identical item left is removing resolve copies
+  (surface image swap / ping-pong when the next draw overwrites the whole target and does not blend), which needs the
+  renderer's surface-to-texture aliasing understood first and has regression risk (a full-target overwrite must be proven).
+

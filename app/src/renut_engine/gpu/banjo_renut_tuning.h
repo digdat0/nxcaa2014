@@ -366,6 +366,7 @@ bool SmaaOn();
 int SmaaQuality();
 double SmaaThreshold();
 std::string SmaaAfterPsList();
+std::string DiagSkipPsList();  // nxcaa2014 (2026-12-06): banjo_renut_diag_skip_ps, the A/B targets 400-415's shaders
 int32_t SmaaCompareSeconds();  // banjo_renut_diag_smaa_compare_s
 void CountSkinOnce(uint32_t kind);
 // 2026-10-20: a texture bind whose fetch constant has an exponent adjust (not applied by Renut).

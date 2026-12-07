@@ -15502,8 +15502,61 @@ bool S4CaptureFrameBoundaryLocked() {
   return true;
 }
 
+// nxcaa2014 (2026-12-06, GPU ceiling diagnostics; the in-run A/B targets 400-413, banjo_renut_diag_skip_ps): in the off half
+// the draws of the listed pixel shaders are not drawn at all, so the two halves' GPU time a frame shows the most that
+// removing them could save. Not for play: the off half's picture differs. Only reached with such a target off.
+static bool DiagSkipPsDraw(const u8 *device_state, int target) {
+  static const std::vector<uint64_t> list = [] {
+    std::vector<uint64_t> v;
+    const std::string text = banjo::renut_gpu::DiagSkipPsList();
+    size_t at = 0;
+    while (at < text.size()) {
+      size_t end = text.find(',', at);
+      if (end == std::string::npos)
+        end = text.size();
+      const std::string item = text.substr(at, end - at);
+      if (!item.empty())
+        v.push_back(std::strtoull(item.c_str(), nullptr, 16));
+      at = end + 1;
+    }
+    return v;
+  }();
+  size_t first, last;  // the list places skipped, [first, last)
+  if (target == 412) {
+    first = 5;
+    last = list.size();
+  } else if (target == 413) {
+    first = 0;
+    last = std::min<size_t>(5, list.size());
+  } else {
+    first = size_t(target - 400);
+    last = first + 1;
+  }
+  if (first >= list.size())
+    return false;
+  const GuestDevice device(device_state);
+  if (!device.valid())
+    return false;
+  const ShaderRecord *ps = FindShaderLocked(device.U32(d3d::kDeviceOffsetPixelShader), RecordKind::PixelShader);
+  if (!ps)
+    return false;
+  for (size_t i = first; i < last && i < list.size(); ++i) {
+    if (list[i] == ps->hash) {
+      static uint64_t counted = 0;
+      if (++counted == 1)
+        RGPU_INFO("[diag] skipping the draws of pixel shaders {} (A/B target {}, off half)", i, target);
+      return true;
+    }
+  }
+  return false;
+}
+
 bool DrawStateLocked(const u8 *device_state, const DrawCall &call, const ReplayConstants *replay) {
   ::renut::gpu::census::Scope census_scope(::renut::gpu::census::kDrawState);  // blur-nx (2026-11-17)
+  if (const int ab_diag = banjo::renut_gpu::g_ab_off_plain; ab_diag >= 400 && ab_diag <= 413) [[unlikely]] {
+    if (DiagSkipPsDraw(device_state, ab_diag))  // nxcaa2014 (2026-12-06): GPU ceiling diagnostics, before everything
+      return true;
+  }
   if (TileTwinsDiagOn()) [[unlikely]]  // banjo-nx (2026-11-23): before the fast path, every draw
     NoteAnyTwin(device_state, call, replay);
   if (!g_ds_keys_ready) [[unlikely]]  // blur-nx (2026-11-17, audit #24)
@@ -18254,6 +18307,8 @@ REXCVAR_DEFINE_BOOL(dmc_gpu_depth_resolve_float_only_fb, true, "Banjo/Renut",
 // into instead of dest->depth_framebuffer; dest's own transitions and size as for any resolve into it.
 bool ResolveDepth(HostSurface *surface, HostTexture *dest, const ClearRect &src, i32 dest_x,
                   i32 dest_y, bool words = true, plume::RenderFramebuffer *slice_fb = nullptr) {
+  if (banjo::renut_gpu::g_ab_off_plain == 415)  // nxcaa2014 (2026-12-06): GPU ceiling diagnostic, no depth resolve at all
+    return true;
   const RenderScale scale = surface->scale;
   auto &s = State();
   const uint32_t variant = surface->samples != plume::RenderSampleCount::COUNT_1 ? 1 : 0;
@@ -20501,6 +20556,8 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
         } else if (S4ep2ResolveClamp7e3On() && S4ep2Is7e3Surface(surface) && slice == 0 && z == 0 &&
                    dest_level == 0 && exp_bias == 0 && S4ep2Resolve7e3Locked(surface, dest, rect, host_x, host_y)) {
           // S4ep2-XBLA-nx (s4ep2_resolve_clamp_7e3): a 7e3 target, drawn with the console's range.
+        } else if (banjo::renut_gpu::g_ab_off_plain == 414) {
+          // nxcaa2014 (2026-12-06): GPU ceiling diagnostic (A/B target 414, off half): no colour resolve at all.
         } else if (IsDeko3D() && banjo::renut_gpu::DrawResolvesOn() && slice == 0 && z == 0 &&
                    DrawResolveCopy(surface, dest, rect, host_x, host_y)) {
           // banjo-nx (2026-10-18): drawn, not copied (deko3d).
