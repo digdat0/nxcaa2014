@@ -13,8 +13,6 @@
 
 #include <rex/codegen/function_types.h>
 
-#include <unordered_set>
-
 namespace rex::codegen {
 
 //=============================================================================
@@ -201,9 +199,6 @@ class FunctionNode {
   std::vector<JumpTable> jumpTables_;
 
   std::vector<UnresolvedJump> unresolvedJumps_;
-  // NCAA 2014-nx: the graph's set of entries that have had an unresolved jump (set by FunctionGraph::addFunction),
-  // so a new function is offered only to those instead of to every function.
-  std::unordered_set<uint32_t>* unresolvedRegistry_ = nullptr;
 
   std::optional<ExceptionInfo> exceptionInfo_;
 

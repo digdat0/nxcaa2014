@@ -486,3 +486,303 @@ Ports 1-43 are the first round: the universal fixes of the other ports' renderer
   and audio-channel censuses; step 7 decides from its numbers.
 - Port 393: the rebasing prompt's first census run takes the other censuses too; the indirect call census a file a
   scene in both prompts.
+- Port 394 (ssasr-nx's 1.0.0 commits): triangle lists past their vertex fetch range cut as the 360 leaves them (hardened
+  to a dead suffix), small resolves the CPU reads written back to guest memory, a brightness option, a configure-time
+  toml check; the post chain's ping-pong and N60/N61 off.
+- Port 395 (Gears-NX): real occlusion queries (off, with a port's Issue hook), a faster start (the GPU profile on a
+  thread, the pipeline list in one read, the XEX's crypto on the CPU's instructions), ReverseNX-RT's saved mode, the UI
+  target kept, PC Vulkan uploads, threads placed by entry point, SDK hooks for ports.
+- Port 396 (Fable 2 NX's SDK fixes): a null IO completion wait, reference leaks, TOML strings and saved keys in the
+  settings file, DbgBreakPoint as on a retail console, a real crash instead of a hang, the Renut-off fallback's
+  registers, the emulated GPU's ring, setjmp / longjmp in the dead-store pass; allocation failure lines.
+- Port 397 (Fable 2 NX's renderer): upload-chunk guards against GPU faults, fewer export shader compiles, the
+  _AS_16_16_16_16 twins, DXT3A sizes, more scratch, known-taken jumps off the state machine, the deko3d image pool,
+  lock-driven textures checked at every bind.
+- Port 398 (tekken6-nx): a codegen miscompile in loop_locals.py, SignalObjectAndWait's Alertable from the right
+  register, the message box with the controller.
+- Port 399 (sleeping-dogs-nx 1.0.3): a NaN-safe stereo fold, preferred cores, a thread-name race, the guest backtrace
+  in crash reports, mismatched title updates rejected.
+- Port 400 (sleeping-dogs-nx's kernel waits): its whole threading file as a build-time alternative (CMake
+  REX_THREADING_HORIZON_WAITS, off); the address wait's signal stores ordered.
+- Port 401 (sleeping-dogs-nx): handle lookups without the table's lock, in reader stripes (off), the writer's wait
+  bounded.
+- Port 402 (sleeping-dogs-nx): guest critical sections on Horizon's address wait (off); its spin-count cap left out.
+- Port 403 (tekken6-nx): the fast mutant acquire, one compare-and-swap for a free or own mutant (off), with its test.
+- Port 404 (tekken6-nx): PulseEvent and SignalObjectAndWait as the 360 does them, and strict grants on the address
+  wait (off), with their test.
+- Port 405: the census of ports 400-404 in the porting and rebasing prompts' census run (a threading census line,
+  the Switch profiler's late releases); each key turned on for a game when its census is fine.
+- Port 406 (Fable 2 NX): a vertex fetch at a small negative index reads the guest memory before its buffer, as the
+  console does (its particle trails' "laser beams").
+- Port 407 (Fable 2 NX): a tiled texture a CPU lock wrote is hashed whole at its next check (a video frame the
+  sampled hash missed).
+- Port 408 (Fable 2 NX): a memory export writes back only the words the GPU changed from its seed (CPU writes in the
+  range kept: its heap corruption).
+- Port 409 (itc-nx): XenosRecomp splices a loop's outlined cold branch back in, so such shaders leave the switch(pc)
+  state machine (Import Tuner Challenge: 198 pixel shaders, 0-2 fps scenes on the console fixed).
+- Port 410 (itc-nx): the rectangle list geometry shader's position parameter; the shader dump takes XDK 2.0.3215's
+  containers.
+- Port 411 (itc-nx): the renderer's latched switches and hot draw helpers inline; two build fixes for its options.
+- Port 412 (tekken6-nx): post_codegen takes the executable the manifest names (ro_constants kept the import records'
+  loads as loads for a game folder outside the repository).
+- Port 413 (tekken6-nx): D3D12 pipelines take their stencil reference (every stencil draw on the PC used 0).
+- Port 414: guest memory queries one page past a heap's end no longer read past the page table.
+- Port 415 (Fable 2 NX): vertex declarations show the guest the original object's count and elements.
+- Ports 416-419, the shader round (exact or closer to the 360, on by default; the user, 2026-11-30): gears-nx's float
+  literals (no fp64 in the gamma fetches; bit-identical), sleeping-dogs-nx's Xenos LOD rules (computed plus register LOD
+  plus bias) and two-component swizzle (RGGG), and nine fetch-type slots for banjo_gpu_fetch_spec (pipeline list
+  version 8). Katamari's shaders are unchanged by them.
+- Port 420 (Theft4-NX): the XAudio mix native takes vmaddfp as the generated code does (fused on the Switch).
+- Port 421 (Theft4-NX): a refused allocation in the XMA frame cache leaves the frame uncached instead of ending the game.
+- Port 422 (Theft4-NX): the spin-lock exports' raw bodies take the caller's PCR directly (no context check a call).
+- Port 423 (Theft4-NX): an SDK shortcut inside input_menu_combo no longer fires with the game menu.
+- Port 424 (Theft4-NX): an app hook as each guest thread starts (RexAppGuestThreadStarting; empty by default).
+- Port 425 (Theft4-NX): the stack-forward and call-reload checks log each mismatching site once.
+- Port 426 (Theft4-NX): Zcull is dropped after the EDRAM depth restore (deko3d), through the command stage.
+- Port 427 (Theft4-NX): D3D12's command fence waits by value (a fence signalled twice could hang the PC's present).
+- Port 428 (Theft4-NX): the depth restore's half-tile swap in guest pixels, at any render scale.
+- Port 429 (Theft4-NX): the render-state number's hash covers sig[7]; a new RB_COLOR_INFO raises the surface epoch.
+- Port 430 (Theft4-NX): the debug overlay's frame statistics are fed.
+- Port 431 (Theft4-NX): the renderer's host threads are named on the Switch (the CPU profiler, the named thread tables).
+- Port 432 (Theft4-NX): the 10 s report's draw counts are kept only where its lines are logged.
+- Port 433 (Theft4-NX): the deko3d barrier options are logged at start.
+- Port 434 (Theft4-NX): banjo_renut_fast_draw_verify says where the keys differ.
+- Port 435 (Theft4-NX): SetFence's two device offsets are named in d3d_native.h.
+- Port 436 (Theft4-NX): the overlay counts its presents; the game menu logs that it is drawn and presented.
+- Port 437 (Theft4-NX): the draw log shows the stencil words and the pipeline key's hash.
+- Port 438 (Theft4-NX): the copies' lvlx / lvrx / vor triples as one 16-byte load (THEFT4_HOT_MERGED_LOADS ON).
+- Port 439 (Theft4-NX): the guard makes a prefix difference again before counting it.
+- Port 440 (Theft4-NX): renut_stage_core3_fallback puts the command stage on core 3 without a system core (off).
+- Port 441 (Theft4-NX): the record heap, ring sink and vertices scratch sizes are keys (the base's sizes by default).
+- Port 442 (Theft4-NX): renut_restore_stencil restores the stencil with the EDRAM depth (off: eight passes a restore).
+- Port 443 (Theft4-NX): banjo_renut_diag_show_texture takes a list shown in turn.
+- Port 444 (Theft4-NX): renut_diag_ps_constants logs one pixel shader's constants and texture slots.
+- Port 445: a draw whose nine-slot pipeline builds takes its four-slot one when built (port 419's cost).
+- Port 446: port 408's export snapshot made once, its write-back by runs (the same words).
+- Port 447: port 407's lock check no longer uploads a texture whose bytes are unchanged (two uploads a lock before).
+- Port 448: port 394's verdict kept while the store cards prove the index list unwritten.
+- Port 449: port 429's epoch raised only for format or exponent bias changes, and counted.
+- Port 450: port 419's kept spec answers compare bound fetches 4-8 too (a draw could keep stale fetch types).
+- Port 451: port 397's image pool reuses and trims with nothing else retired; no lock while none is ready.
+- Port 452: port 397's lock-free records registered and dropped without the map's lock.
+- Port 453: port 397's upload-ring guard cleaned once, not every frame.
+- Port 454: port 394's clear-colour tokens made only with ssasr_handover_pingpong.
+- Port 455: hot-path keys of ports 422 and 441 latched without a guarded static; port 395's thread line limited.
+- Port 456: port 401's costs while off removed; port 403's thread key without a TLS guard.
+- Port 457: port 399's NaN-safe stereo folds four samples at a time on NEON (bit-identical).
+- Port 458: memo key fixes from an audit (a re-pointed surface header, held fetch slots, fetch filters, a kept smaller
+  depth, options changed at run time, plume's bound state hash).
+- Port 459: 44 hot-path keys latched without a thread-safe-static guard; critical-section settings in one word; the
+  unlock scan only for textures; perf counter adds off when no report is written.
+- Port 460: the porting and rebasing prompts check what ports 413-459 added (the merged loads' check run, the new
+  count lines, the stencil restore and stage fallback decisions).
+- Port 461: ssasr-nx's shader-cost batch 1 (A/B 306-316, on): fetch constants 8-15's conversion words, every fetch's
+  resolution scale code, the texel step's size round trip where the scale is 1, the pixel origin (0, 0), and a vertex
+  shader's bound fetches (index, layout, byte order, types 4-15, the host index offset 0) as constants of the draw;
+  port 419's fetch types 4-8 and ssasr-nx's 4-15 in one key field; pipeline list version 9; the shader census tools.
+- Port 462: ssasr-nx's shader-cost batch 2: a colour resolve copies only what changed since the same resolve
+  (ssasr_resolve_dirty_rect, A/B 317, on); the frame's last resolve into a shorter front buffer is scanned out from the
+  target's rows (ssasr_scanout_rows_handover, A/B 318, on); the UI depth target filled in parts (ssasr_ui_depth_partial,
+  A/B 319, off); diagnostics (off) and the GPU profile by A/B half.
+- Port 463: XMASetLoopData reads the caller's 12-byte loop data, not a whole context (rr6-nx; its looping music got a
+  loop count of 0); only the loop fields written, one atomic word at a time.
+- Port 464: the code generator's vpkd3d128 types 3-5 with the destination the source register read a copy (a negative
+  first element came out positive; Beautiful Katamari has four such sites).
+- Port 465: a clear with a depth target smaller than its colour target made one target at a time (Vulkan lost the
+  device).
+- Port 466: the colour hand-over and the drawn resolves hardened, keys on (Sonic 4 Episode II's pause garbage): a
+  target that loses a left-in-the-image resolve has its later ones drawn (renut_handover_quarantine), a new
+  destination's first resolve is drawn (renut_handover_seed_dest), a resolve's rect cut to the source's image.
+- Port 467: upstream ReXGlue v0.12's srad / sraw carry for full shifts and fctid / fctidz at 2^63 (codegen options
+  shift_carry_exact, fctid_2p63_exact, on).
+- Port 468: a stub warns once per site; DbgPrint skips the guest format when its line would not be logged.
+- Port 469: guest calls in tail position as guaranteed tail calls (tools/tail_calls.py, the last post-codegen step).
+- Port 470: tools/swap_sink_census.py, an analysis-only census of whole-function swap sinking (0.2 % of loads in
+  Beautiful Katamari and Ridge Racer 6 beyond what the compiler folds within a block; the pass not built).
+- Port 471: the code generator's mtmsrd regions per thread (the process-wide mutex with -DREX_MSR_GLOBAL_LOCK).
+- Port 472: audio_client_workers (on): an Audio Worker per audio render client, their guest code still one at a
+  time.
+- Port 473: renut_dksh_unlocked_reads (on): DKSH cache records read without the cache's lock.
+- Port 474: heap_used_bitmap (on): range allocations search a bit per page (the same pages as the scan).
+- Port 475: Renut's translator emits acyclic control flow with jumps back as straight-line code, not the switch(pc)
+  state machine (RENUT_RECOMP_ACYCLIC_REORDER=0: as before); a census line per state machine shader.
+- Port 476: renut_static_linear_textures (on, builds without store cards only): steady linear textures checked by
+  their samples, their whole hash every 16th frame.
+- Port 477: me_constants_exact_extent (on): the native renderer's float constants up to the last declared
+  register when nothing reads one relatively.
+- Port 478: ssasr-nx's Sunshine Tour shader items (A/B 330-336: layer counts, -FLT_MAX, texel step sizes and the
+  GPU's reciprocals, the preshader), exact, on; their check and census diagnostics off.
+- Port 479: ssasr_present_uncompressed (on): swapchain images without hardware compression; the compute scan-out
+  (off) and plume's storage images on deko3d.
+- Port 480: banjo_renut_smaa_also_after_ps, deko3d_variant_cache.py --code-copy, switch_remote.py rm, console_drive.py
+  --tap; ssasr_cascade_layers came along, off.
+- Port 481: sleeping-dogs-nx v1.0.4's split exports: an export's vector operands take the lanes the scalar half
+  leaves (SD_RECOMP_EXPORT_SPLIT_LANES=0: as before); a census line per changed export.
+- Port 482: sd_renut_scale_ratio_keys (on): the sampler and viewport caches keyed on a scale code's ratio
+  (dynamic resolution's flickering textures).
+- Port 483: port 400's optional threading file without the unlocked Event::Signal / Reset returns.
+- Ports 484-504: pgr3-nx's hand-off (Project Gotham Racing 3): FPSCR on host threads, XDK 2099 tools, title
+  playlists (WMA v2, MP3, Opus stand-ins), real occlusion answers (off), relaunched titles (off), frame_cap "Game"
+  (the new default), uam's register allocator fix, the translator's cube directions in registers and unguarded
+  reordered blocks, page hashes for cached ranges, async overlapped reads (off), bound fetch byte order, cube-face
+  resolves drawn, analysis tools; hardened (keys, guards, a verify key, tests).
+- Ports 505-508: dmc_devil-nx v1.0.1: STFS chains end at a missing hash entry; dmc_upload_ring_reclaim (on): GPU
+  memory reclaimed and smaller upload chunks when one cannot be made; gears_fused_fp10_resolve (off, near-exact);
+  tools/dmc_ue3_shader_scan.cpp.
+- Port 509: ssasr-nx's shader variant predictor (tools/deko3d_variant_predict.py, --predicted, --shipped-only,
+  --res-copies; tools/predict_curve.py, tools/res_check.py). Guide: docs/shader-variant-predictor.md.
+- Port 510: the compressed (version 2) DKSH cache: the NRO unpacks dictionary-compressed records;
+  tools/deko3d_dksh_dict.py, deko3d_variant_cache.py --dksh-dict.
+- Port 511: tools/run_pc_verify.ps1 keeps its own keys apart from -Extra (they were the same variable).
+- Port 512: frame_cap "Game" reads the presentation interval in D3D_InitializePresentationParameters as well (a
+  game with its own device init); docs: a port's own texture size buffer words from entry 96.
+- Port 513: `sasrt_export_cpu_wins` (off): a memory export's late write-back is dropped when the CPU changed its
+  window since the seed (SASRT's frames-ahead-1 crash).
+- Port 514: `sasrt_renut_kick_stream_copies` (off, exact but costly): with frames ahead, the game thread copies the
+  dynamic vertex streams at each kick, and the render thread converts from the copies (no exploding meshes).
+- Port 515: stream cache memory (on, the same pixels): overlapping whole copies refused, eviction for room at the
+  cap, no over-cap whole copies while memory is low, the drain drops drawn, whole and fetch copies too.
+- Port 516: a swapchain image without a memory block skips the present instead of crashing.
+- Port 517: diagnostics: physical-heap read faults logged with the guest context, provisional pipeline binds,
+  `sasrt_diag_fence_callers`.
+- Port 518: tools: pass_nofxaa matches FXAA by shape again; gpu_profile_summary.py item names.
+- Port 519: SMAA's edge pass with four samples a pixel (`sasrt_gpu_smaa_quad_edges`, on, the same pixels;
+  SASRT's edge pass 0.95 to 0.82 ms a frame). Warning: `ddy` / `fwidth` read 0 in host shaders on deko3d (uam).
+- Port 520: port 515's overlap share rule only while the stream cache evicts for room
+  (`sasrt_whole_overlap_pressure_frames`; Ocean View back to 25 fps); the overlap memo before the page scan; kick
+  notes without repeats.
+- Port 521: uam keeps both powers of two when it folds a chain of multiplies (lp3-nx's uam patch 9; shaders that
+  lost a factor now match their GLSL). The DKSH cache tag is `uam110-sw8-bnx5`: caches are compiled again, and the
+  web installer needs its wasm uam and tag updated.
+- Port 522: XNetRandom and XeCryptRandom give random bytes (`lp3_guest_random`; UE3 checkpoints kept actors by GUID).
+- Port 523: a listener asked for an id it lacks stops being signalled (`lp3_notify_unmatched_reset`; Wwise spun).
+- Port 524: the game menu blocks the controllers only while it is drawn (`lp3_menu_input_block_ms`, 500).
+- Port 525: DKSH cache records written without the lookups' lock, synced once a second (`lp3_dksh_store_unlocked`).
+- Port 526: the XDK's SwitchToFiber as host fibers for a game whose fibers the SDK's rexcrt hooks cannot take
+  (`RENUT_GUEST_FIBER_SWITCH_HOOK`, `guest_fibers_host`, off; from lp3-nx).
+- Ports 527-530 (from mw3-nx v1.0.1): stderr's kept bytes under a lock of their own; a host session's XSESSION_INFO
+  and nonce filled, XSessionLeave and XNetCreateKey (`mw3_xgi_session_info`); single-level CPU 3D textures
+  hashed whole (`mw3_texture_3d_whole_hash`); tiled levels untiled and swapped in one pass (`mw3_untile_fused`).
+- Port 531: a guest thread without a processor mask can report its creator's hardware thread, as the XDK says the console
+  keeps it (`mw3_thread_cpu_inherit`, off; from mw3-nx).
+- Port 532: port 478's preshader off by default (`ssasr_gpu_preshader`, `ssasr_gpu_preshader_rcp`): they move GPU work
+  onto the render thread (PGR3's console: +1.5 ms and +0.51 ms a frame); the 32 MB reciprocal model only with the second on.
+- Ports 533-535 (from wwe2k14-nx): the read caches key files by their absolute path (`io_cache_id_absolute`); a stale
+  stashed kernel handle replaced and a critical section's stash cleared at its initialisation (`kernel_stale_stash_check`);
+  uam patch 10 (an inverted zero test of a SET_AND / SET_OR no longer folded), DKSH cache tag bnx6.
+- Port 536: the kick copies (`sasrt_renut_kick_stream_copies`, off) also cover the vertex fetch data (bone palettes,
+  instance data) and replayed recordings (`sasrt_renut_kick_fetch_notes`, `sasrt_renut_kick_recording_notes`, on; from sasrt-nx).
+- Port 537: the DKSH cache sync thread is no longer detached (libnx has no thread detach: the game closed at its first
+  stored run-time compile); tools/nvir_equiv.py, shader_equiv.py, renut_ab_pairs.py, deko3d_variant_cache.py --drop (from pgr3-nx).
+- Port 538: pgr3-nx's exact GLSL passes in the default (nan7e3, selarm, switchif, dowhile2, vfetchbound); selconst and
+  negabs out of it, tools/glsl_pass_exclude.txt for per-shader exclusions.
+- Port 539: pgr3-nx's three exact uam passes (select arms, constant selects, early discards), on, each with a key.
+- Port 540: MSAA and SMAA per mode (`msaa_level_handheld` / `_docked`, `banjo_renut_smaa_handheld` / `_docked`; the base
+  menu's rows split), the right stick as the accelerator (`input_right_stick_throttle`, off; from pgr3-nx).
+- Ports 541-544 (from wwe2k14-nx): volatile streams hashed at every 16th conversion and tiny colour resolves copied;
+  DLC packages' tree from an index on disk and an audio gap counter; float depth as 24-bit unorm, the rumble
+  shaper and a widened physical allocation (all off); type-0 fetch constants by base page (off, with a census).
+- Port 545: `ssasr_gpu_fetch_scale_spec` and `ssasr_gpu_texel_step_size` off by default (PGR3's console: slower on the
+  render thread and the GPU on the grid, no gain in a race).
+- Ports 546-549 (from fnxf_xiii-2): untransformed one-tile draws in screen coordinates; a DLL asked for under another
+  path is the loaded one; save folders listed in one directory read on the Switch; file reads wait for memexports
+  over their buffer (off).
+- Port 550: a depth target's stencil taken from the colour drawn over its EDRAM (`renut_edram_stencil`, from fnxf_xiii-2);
+  port 395's real occlusion queries keep the renderer's own draws out of an open query.
+- Ports 551-552 (from vivapinata-nx): uam takes 32 vertex inputs (was 16; the same DKSH for every shader that compiled
+  before); `input_single_player` (off) makes every controller player 1.
+- Port 553: the game's achievements written to achievements/names.toml beside the unlock file (`achievements_names_file`, on),
+  for PortZone (GitHub issue 2).
+- Ports 554-561 (from watchdogs-nx and me2a-nx): ranged allocations stay below their limit; the code generator's scans
+  indexed (the same code, 2.7x faster on Katamari); the XMA key's CRC through ACLE; a command buffer's first op
+  copies its shadow; deko3d clears new targets, its warp scratch and an optional GLSL size limit as keys;
+  default.xex found through the file system; L+R+D-pad menus can be turned off; zxcb_pack checked and --lz4.
+- Ports 562-568 (from fnv-nx): a bare relative path opens from game:\ as on the 360; a fence wait no longer sleeps
+  through a completion that came between its check and its wait; deko3d compiles a shader once when two jobs ask for it
+  at the same time; a game_data_root or update_data_root in the config file is used; d:\ opens as the disc's volume;
+  uam's dual-issue pass can be skipped on Maxwell (off); quieter AllocFixed and XamContentResolve lines, and the
+  package extractor reads raw dictionaries.
+- Port 569: a texture with the integer number format reads its stored integers exactly (255, not 256), in every
+  dimension (`renut_texture_int_exact`, on), with no cost to the fetches that have none (92 of Katamari's 94 shaders with
+  fetch conversions compile to the same code). Every port remakes its shader package and DKSH cache once.
+- Ports 570-574 (from pgr4-nx's render-thread round, measured on the console there: about -6.5 % a draw and ~2 ms a
+  frame of waits): fetch copies inside one queued this kick reused, constants pushed without the compare while it rarely
+  pays, latched switches, a relaxed ring test, the state lock held across published draws, two-way mesh objects, stream
+  sources memoised, eager kicks ended and submitted by the command stage (with the present's wait for them), SMAA's
+  blend framebuffers kept per target.
+- Ports 575-578 (pgr4-nx's general fixes): XamEnumerate's count no longer uninitialised (a DLC-check crash), POSITION5-6
+  and a TANGENT1 interpolator as port switches (off), XMA frames released at once with a big enough packet buffer, a
+  movie file's id kept across opens, an "update" folder as the title update's root, and nxvideo's NVDEC driver kept.
+- Ports 579-584 (upstream ReXGlue SDK v0.13.0, audited and hardened): a read/write lock's writer woken when the owner
+  leaves (it waited forever), NtRemoveIoCompletion's 64-bit timeout, NtCancelTimer's one-byte state (3 bytes past it
+  before), suspend and release counts as the console keeps them, wait-all duplicates refused, the memory queries and
+  64 KB placement as on the console, file attributes ignored on set, three offline XAM answers, the FP mode forgotten
+  after a mid-function hook, and a title update's header delta applied whole with every delta entry bounds-checked.
+  Each under a key, on.
+- Ports 585-589 (ds2-nx): shifted 16-bit jump tables read right by the code generator (on; Katamari's code unchanged),
+  a switch bound from straight-line value numbering (off: it changes a regenerated game's switches), a primitives wait
+  before a depth target read by a resolve is written again (deko3d, on: a shadow atlas's cleared rows), a new handle's
+  slot found from a hint instead of a walk over every live handle, and a closed handle's object released after the
+  kernel's global critical region. Each under a key.
+- Port 590 (upstream ReXGlue v0.13.0): the transcendental shader results (exp2, log2, reciprocal, reciprocal square
+  root, square root) rounded to fewer mantissa bits as the Xenos is thought to give them, as a translator switch
+  (RENUT_TRANSCENDENTAL_BITS=21), off: the Xenos' precision is not known, and on it remakes a port's shaders.
+- Ports 591-597 (Theft4-NX, U35-U45, audited and hardened): a shader compile borrows the waiting thread's priority only
+  when that thread draws (Theft4's 1-8 s freezes), the stall dumps name a waited critical section's owner, dynamic
+  resolution counts only GPU frames with a new game frame and keeps its heights' targets (a CPU-side choice as a key),
+  a list of device chunks the marked deltas always compare, the EDRAM depth restore left out before a clear that
+  overwrites all of it, the shader converter no longer binds a fixed texture through a temporary written again, and
+  libopus optional on the Switch for a port without Opus media. Each under a key; the marked-delta list empty.
+- Ports 594, 598, 599 (BigTheftNX-4): the marked deltas may learn unmarked chunks (off), a 4x view over a
+  post-processing buffer at that buffer's 1x so its sample-grid alias is found at any render scale (GTA IV's white-out
+  below 720 lines), and a full bindless table releases only its oldest idle textures down to five eighths. On.
+- Port 600: ssasr_oob_triangles off by default (two guest-memory reads an indexed draw, ~3.3 % of GTA IV's render
+  thread, no cut there or in Katamari); ssasr-nx turns it on in its toml.
+- Ports 601-610 (kanelynch-nx, audited and hardened): the marked device compare survives the XDK's SetFVF (and the own
+  declaration's address is one constant), the code generator's vsplt* read only their element bits, a longjmp hook for
+  ports whose games switch stacks, read-only guest memory kept writable on request (off) with its census, System Link
+  on offline sockets (overlapped receives and sends, getsockname, WSAWaitForMultipleEvents as Winsock has it), key
+  events from any controller, the .opcm resampler twice as fast with the same samples and 4-8 channel streams, a
+  split screen's clears kept to their viewport, and the translator's extra input sets as port switches (off).
+- Port 611 (pgr4-nx's finding) adds a census of the features that cost every draw and act on few games: a 10 s line
+  with what renut_edram_stencil and sasrt_gpu_skip_cull_both did since the start, zeros included, and
+  tools/acted_census.py, which reads every log of a game and says which never acted. The porting and rebasing prompts
+  turn those off in the game's toml (in ~140 of PGR4's console logs neither acted; off, they gave back ~1.4 % and
+  ~0.4 % of its render thread). Both stay on in the base.
+- Ports 612-623 (f3-nx, Fallout 3, audited and hardened): shaders multiply as the Xenos does (0 times anything is 0,
+  infinity and NaN too), on the Switch by the GPU's own FMZ mode at no cost (uam patch 14: the GLSL package as before,
+  the DKSH cache tag bnx7; F3NX's selects grew the package 8.2 % and the GPU code 6.4 %), an XMA loop's exit made by
+  the game during a decode kept, a depth resolve read in another format through its own address given its own texture
+  instead of guest memory, KeTlsGetValue straight from guest memory, the free-page search past whole runs of used
+  pages, three dynamic-resolution settings (defaults as before), save thumbnails read back from the GPU at the game's
+  lock (off; its note table's duplicate notes and weak hash fixed), FNV-NX's draws per command list (0: off), a 512 KB
+  read-ahead for Bink movies, L+R+ZL and a ZL+ZR+Right achievements combination as player-build keys, a port's hook to
+  convert another build's XEX at load, and hot copies of functions with tail calls.
+- Ports 624-637 (nier-nx, NieR, audited and hardened): vertex declarations a game builds in its own memory read from
+  there (the draws were dropped), every dropped draw counted, small resolves read back to guest memory at any level
+  (an exposure's luminance pyramid), resolves into a level above 0 no longer written over level 0 and, with host mips
+  off, written into their own level, a port's hook for the XDK's GpuLoadShaderConstantF4Pointer, the app's filters of
+  file reads and controller state, achievement ID 0, the SaltyNX overlay's "inf", the SDK translator's LOD variable,
+  the vertex kill pass by stage, the early-alpha tool's refused call and port 612's macros there, and the tools off
+  Windows.
+- Port 638 (the audit of ports 366-637): a crash with the command stage on when the EDRAM stencil (port 550) dropped
+  Zcull outside the recorder, that feature's per-draw hash map made an array, a switch read at every handle made read
+  once, version 2 DKSH cache records unpacked by the unlocked reads (they were read twice and unpacked under the
+  cache's lock), and a test that expected an old setting.
+- Ports 639-656 (pgr4-nx's second render-thread round, every change exact and measured on the console by in-run A/B,
+  audited and hardened): the whole-buffer bookkeeping of dynamic data, changed fields by word (NEON compares), the
+  pushed float constants by groups, one-pass half swaps, the present's CPU acquire, narrower spec answers, texture
+  fills by slot and a 4-way texture memo, fetch sections skipped when nothing changed, five small keeps under one key,
+  fetch cache families and contained copies first, tracked resolves skipped once covered, ring draw runs, mesh objects
+  proven by their own interval, kept targets unhanded, the deferred chain's full chunk check (the chain stays off),
+  the draw path's switches from one 128-byte table, and the store-card groups (the Switch only, guarded by the build,
+  a compare-and-swap gap fixed); the measured-slower items off.
+- Port 657: the porting and rebasing prompts remind the user to ask for PGO + LTO before a release build goes on
+  GitHub, and wait for the answer.
+- Ports 658-662 (pgr4-nx's third render-thread round, every change exact, measured on the console by in-run A/B,
+  audited and hardened): the inlining pass (hot table switches with their fills out of line, the draw path's small
+  helpers inline again, the record stream's cursor inline, the census scope empty when off), the switch table's
+  later batches, the spec keeps, the texture memo's match-first and second lines, the page serials' 256-page newest,
+  a delta chunk's one field from a table, the GPU profile's kept targets, the give-back list on its own line; one key
+  for the seven keeps that came without one (renut_draw_round3_keeps); the measured-slower items off; pgr4-nx's own
+  compare-and-swap card fix not taken (the base's port 655 already fixes it, for the Switch only).

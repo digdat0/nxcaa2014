@@ -27,6 +27,7 @@
 #include <rex/memory/utils.h>
 
 #include "codegen_logging.h"
+#include "gapfill_index.h"  // port 555: CodegenPlainScans
 
 #include <dis-asm.h>
 #include <ppc.h>
@@ -195,8 +196,6 @@ void FunctionNode::addJumpTable(JumpTable jt) {
 void FunctionNode::addUnresolvedJump(uint32_t site, uint32_t target, bool isCall,
                                      bool conditional) {
   unresolvedJumps_.push_back({site, target, isCall, conditional});
-  if (unresolvedRegistry_)
-    unresolvedRegistry_->insert(base_);
 }
 
 void FunctionNode::removeUnresolvedJump(uint32_t site) {
@@ -796,7 +795,6 @@ FunctionNode* FunctionGraph::addFunction(uint32_t base, uint32_t size, FunctionA
   // Create new node
   auto node = std::make_unique<FunctionNode>(base, size, authority);
   FunctionNode* nodePtr = node.get();
-  nodePtr->unresolvedRegistry_ = unresolvedBases_.get();
   functions_[base] = std::move(node);
   functionsByBase_[base] = nodePtr;
 
@@ -1003,6 +1001,7 @@ void FunctionGraph::addUnresolvedJumpToFunction(uint32_t entry, uint32_t site, u
   }
 
   // Not resolvable yet - add as unresolved
+  unresolvedCallersByTarget_[target].push_back(entry);
   node->addUnresolvedJump(site, target, isCall, conditional);
   REXCODEGEN_TRACE("FunctionGraph: added unresolved {} 0x{:08X}->0x{:08X} to function 0x{:08X}",
                    isCall ? "call" : "jump", site, target, entry);
@@ -1291,9 +1290,12 @@ bool FunctionGraph::isMergeableEntryPoint(uint32_t addr) const {
 }
 
 TargetKind FunctionGraph::classifyTarget(uint32_t target, uint32_t callerAddr,
-                                         bool isCallInstruction) const {
+                                         bool isCallInstruction, const FunctionNode* owner) const {
   // Find the caller's function
-  const FunctionNode* callerFn = getFunctionContaining(callerAddr);
+  // Port 555 (watchdogs-nx): the function being emitted when the builder gives it (an address inside overlapping
+  // functions found whichever the map gave first); REXGLUE_CODEGEN_PLAIN_SCANS=1, the lookup by address as before.
+  const FunctionNode* callerFn =
+      owner && !detail::CodegenPlainScans() ? owner : getFunctionContaining(callerAddr);
 
   // Case 1: Target is an import - always a call/tail-call
   if (isImport(target)) {
@@ -1325,21 +1327,29 @@ TargetKind FunctionGraph::classifyTarget(uint32_t target, uint32_t callerAddr,
 }
 
 void FunctionGraph::notifyFunctionAdded(FunctionNode* newFunction) {
-  // NCAA 2014-nx: only a function with an unresolved jump can resolve against the new one. Walking every function
-  // here made registration quadratic (87,523 .pdata entries). Each function resolves on its own, so the order of
-  // the visits does not matter.
-  for (auto it = unresolvedBases_->begin(); it != unresolvedBases_->end();) {
-    auto found = functions_.find(*it);
-    if (found == functions_.end() || !found->second->hasUnresolvedJumps()) {
-      it = unresolvedBases_->erase(it);
-      continue;
+  // Port 555 (watchdogs-nx): FunctionNode::tryResolveAgainst resolves only jumps whose target is the new function's
+  // base, and every unresolved jump is added through addUnresolvedJumpToFunction, which indexes its function by that
+  // target: so only those functions are tried (the same result as sweeping every pending function). Entries are
+  // addresses, not pointers (a function can be replaced or removed). REXGLUE_CODEGEN_PLAIN_SCANS=1: the sweep.
+  if (detail::CodegenPlainScans()) {
+    for (auto& [base, node] : functions_) {
+      if (node.get() != newFunction && node->isPending()) {
+        node->tryResolveAgainst(newFunction);
+      }
     }
-    FunctionNode* node = found->second.get();
-    if (node != newFunction && node->isPending()) {
+    unresolvedCallersByTarget_.erase(newFunction->base());
+    return;
+  }
+  auto waiting = unresolvedCallersByTarget_.find(newFunction->base());
+  if (waiting == unresolvedCallersByTarget_.end())
+    return;
+  for (uint32_t caller : waiting->second) {
+    auto* node = getFunction(caller);
+    if (node && node != newFunction && node->isPending()) {
       node->tryResolveAgainst(newFunction);
     }
-    ++it;
   }
+  unresolvedCallersByTarget_.erase(waiting);
 }
 
 }  // namespace rex::codegen

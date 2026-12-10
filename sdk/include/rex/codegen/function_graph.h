@@ -84,9 +84,6 @@ class FunctionGraph {
   // Check if address is an import (FunctionNode with IMPORT authority)
   bool isImport(uint32_t addr) const;
 
-  // NCAA 2014-nx: the same functions sorted by entry (for range queries).
-  const std::map<uint32_t, FunctionNode*>& functionsByBase() const { return functionsByBase_; }
-
   // Iterate all functions (includes imports with IMPORT authority)
   const std::unordered_map<uint32_t, std::unique_ptr<FunctionNode>>& functions() const {
     return functions_;
@@ -191,7 +188,8 @@ class FunctionGraph {
   // callerAddr: address of the branch instruction
   // isCallInstruction: true for bl (expects return), false for b (no return)
   // Returns how the target should be treated during code generation.
-  TargetKind classifyTarget(uint32_t target, uint32_t callerAddr, bool isCallInstruction) const;
+  TargetKind classifyTarget(uint32_t target, uint32_t callerAddr, bool isCallInstruction,
+                            const FunctionNode* owner = nullptr) const;
 
  private:
   std::vector<CodeBuffer> codeBuffers_;
@@ -201,9 +199,9 @@ class FunctionGraph {
   std::unordered_map<uint32_t, bool> functionHasXrefs_;  // entry -> hasXrefs
   std::vector<std::pair<uint32_t, uint32_t>> chunks_;    // base, size pairs
   MemoryReader memoryReader_;
-  // NCAA 2014-nx: entries that have had an unresolved jump (FunctionNode::addUnresolvedJump adds them).
-  std::unique_ptr<std::unordered_set<uint32_t>> unresolvedBases_ =
-      std::make_unique<std::unordered_set<uint32_t>>();
+  // Address-based waiters avoid a scan of every PDATA function on each add.
+  // Store caller addresses rather than pointers: callers can be replaced or removed.
+  std::unordered_map<uint32_t, std::vector<uint32_t>> unresolvedCallersByTarget_;
 
   // Notify all PENDING functions that a new function was added
   void notifyFunctionAdded(FunctionNode* newFunction);

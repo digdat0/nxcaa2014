@@ -15,6 +15,7 @@
 
 #include <rex/codegen/phases.h>
 #include "phase_helpers.h"
+#include "gapfill_index.h"
 
 #include <rex/logging.h>
 
@@ -178,41 +179,9 @@ void gapFillCodeRegions(CodegenContext& ctx) {
 
 void cleanupAbsorbedGapFills(CodegenContext& ctx) {
   auto& graph = ctx.graph;
-  std::vector<uint32_t> toRemove;
-
-  // NCAA 2014-nx: only a function that starts at most `widest` bytes below an address can contain it, so look at
-  // those instead of at every function (quadratic on a 25 MB image). No node changes in this loop.
-  const auto& byBase = graph.functionsByBase();
-  uint32_t widest = 0;
-  for (const auto& [base, node] : byBase)
-    widest = std::max(widest, node->size());
-
-  for (const auto& [addr, node] : graph.functions()) {
-    if (node->authority() != FunctionAuthority::GAP_FILL)
-      continue;
-
-    for (auto it = byBase.upper_bound(addr); it != byBase.begin();) {
-      --it;
-      const auto& [otherAddr, otherNode] = *it;
-      if (uint64_t(otherAddr) + widest <= addr)
-        break;
-      if (otherAddr == addr)
-        continue;
-      if (!otherNode->containsAddress(addr))
-        continue;
-
-      // This GAP_FILL is inside another function's blocks
-      if (otherNode->authority() != FunctionAuthority::GAP_FILL) {
-        // Absorbed by higher authority - remove
-        toRemove.push_back(addr);
-        break;
-      } else if (otherAddr < addr) {
-        // Both GAP_FILL, other has lower address - it survives
-        toRemove.push_back(addr);
-        break;
-      }
-    }
-  }
+  // Port 555: indexed (gapfill_index.h); REXGLUE_CODEGEN_PLAIN_SCANS=1, the original pair loop.
+  auto toRemove = detail::CodegenPlainScans() ? detail::FindAbsorbedGapFillsPlain(graph)
+                                              : detail::FindAbsorbedGapFills(graph);
 
   for (uint32_t addr : toRemove) {
     graph.removeFunction(addr);

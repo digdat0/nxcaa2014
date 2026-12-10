@@ -403,6 +403,10 @@ constexpr u32 BlendControl2 = 0x295C;
 constexpr u32 BlendControl3 = 0x2960;
 constexpr u32 FenceCompletion = 0x2B10;    // -> the completed-fence word (ncaa: 0x2A90->0x2B10)
 constexpr u32 FenceTag = 0x2B1C;           // the current fence (ncaa: 0x2A9C->0x2B1C)
+// Port 435 (2026-11-30; Theft4-NX's R2: its port had to find these two in SetFence by hand). SetFence's immediate
+constexpr u32 FenceNoWrite = 0x55B4;       // katamari-nx: 0x541C->0x5404 (ncaa: 0x5404->0x55B4)
+constexpr u32 FenceRingBits = 0x3BDC;      // katamari-nx: 0x3A48->0x3A30 (ncaa: 0x3A30->0x3BDC)
+static_assert(FenceNoWrite % 4 == 0 && FenceRingBits % 4 == 0, "SetFence reads them as words");
 constexpr u32 CommandBufferTagMask = 0x2B20;  // Common bits a recorded buffer tracks (ncaa: 0x2AA0->0x2B20)
 constexpr u32 TilePredication = 0x2B34;    // SetPredication / SetCommandBufferPredication args (ncaa: 0x2AB4->0x2B34)
 constexpr u32 RunPredication = 0x2B38;  // (ncaa: 0x2AB8->0x2B38)
@@ -544,5 +548,21 @@ void EndExport(Device device, u32 index, u32 resource, u32 flags);
 // physical address as GetData forms it from a pointer of the query.
 u32 QueryBlockPhysical(u32 pointer);
 bool AnswerOcclusionQuery(u32 query);
+// Port 395 (Gears-NX, renut_occlusion_real): a port's D3DQuery_Issue hook (d3d/hooks/state.cpp RENUT_D3DQUERY_ISSUE_HOOK).
+void NoteOcclusionIssue(u32 query, u32 flags);
+// pgr3-nx (2026-12-01): the newest of a query's pairs the GPU has written, in guest samples (d3d/hooks/state.cpp).
+enum OcclusionAnswer : int {
+  kOcclusionOff = -3,      // real queries off: answer as before
+  kOcclusionStale = -2,    // issued, nothing in for a second: answer as without real queries
+  kOcclusionNever = -1,    // never issued: S_OK with no counts, as the console's D3D
+  kOcclusionPending = 0,   // issued, not in yet: S_FALSE
+  kOcclusionIn = 1,        // 'samples' holds the GPU's count
+};
+int OcclusionLatest(u32 query, u32 &samples);
+bool RealOcclusionOn();
+// Port 550 (renut_edram_stencil): render thread, State().mutex held: the renderer's own draws between these two are kept
+// out of a game query open around them (d3d/hooks/state.cpp).
+void OcclusionExcludeBeginLocked();
+void OcclusionExcludeEndLocked();
 
 }  // namespace renut::gpu::native

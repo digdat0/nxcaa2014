@@ -313,6 +313,7 @@ namespace plume {
         graphicsUboValid |= 1u << TexSizeUboSlot;
         boundImageSetObj = nullptr;
         texSizeValid = 0;
+        texSizeValidHi = 0;  // ssasr-nx (2026-12-01)
         // Whatever the GPU holds of descriptors and shader code from before is dropped.
         dkCmdBufBarrier(cmd, DkBarrier_None, DkInvalidateFlags_Descriptors | DkInvalidateFlags_Shader);
         // sasrt-nx (2026-11-08, Deko3DOptions::tiledCache): on (or off again once it has been on: the A/B halves).
@@ -792,6 +793,10 @@ namespace plume {
             if (const Deko3DTexture *t = set->imageTextures[id]) {
                 t->sampledEpoch = g_deko3dTexDropEpoch.load(std::memory_order_relaxed);
                 t->usedWaitEpoch = g_deko3dWaitEpoch.load(std::memory_order_relaxed);
+                if (const Deko3DTexture *of = t->aliasOf) {  // ssasr-nx (2026-11-28, Deko3DRowAlias): its memory's own
+                    of->sampledEpoch = t->sampledEpoch;
+                    of->usedWaitEpoch = t->usedWaitEpoch;
+                }
             }
         }
     }
@@ -851,6 +856,7 @@ namespace plume {
             if (bindings.empty())
                 continue;
             DkResHandle handles[32];
+            uint32_t texWords[32];  // ssasr-nx (2026-12-01): each binding's texture word (the texel step entries)
             const uint32_t n = std::min<uint32_t>(uint32_t(bindings.size()), 32);
             bool same = n == boundTexCount[st];
             for (uint32_t k = 0; k < n; k++) {
@@ -858,6 +864,7 @@ namespace plume {
                 uint32_t texture = 0, sampler = 0;
                 if (b.textureWord + 4u <= limit)
                     memcpy(&texture, words + b.textureWord, 4);
+                texWords[k] = texture;
                 if (b.samplerWord != Deko3DShaderUsage::SamplerNone && b.samplerWord + 4u <= limit)
                     memcpy(&sampler, words + b.samplerWord, 4);
                 handles[k] = (texture & 0xFFFFFu) | ((sampler & 0xFFF00000u) + b.samplerVariant);  // vivapinata-nx: the variant
@@ -904,6 +911,56 @@ namespace plume {
                     memcpy(run[run_count++], size, sizeof(size));
                     memcpy(texSizeShadow[e], size, sizeof(size));
                     texSizeValid |= uint64_t(1) << e;
+                }
+                flush();
+            }
+            // ssasr-nx (2026-12-01, the Sunshine Tour shader work; tools/deko3d_glsl_opt.py passes scaledsize and rcptab):
+            // entry 64 + k for pixel binding k: its texel step's size at the draw's scale code (Deko3DTexelStepSize, from
+            // the size the size buffer has and the binding's texture word; read only where render/draw.cpp found it
+            // certain) and the GPU's reciprocals of it (Deko3DRcpTableBits), as floats; updated where they changed.
+            if (st == 2 && p->tsxMask[st]) {
+                uint32_t heights = 0;
+                if (1356u + 4u <= limit)
+                    memcpy(&heights, words + 1356, 4);
+                uint32_t run[32][4];
+                uint32_t run_first = 0, run_count = 0;
+                const auto flush = [&] {
+                    if (run_count) {
+                        dkCmdBufPushConstants(cmd, device->texSizeAddr, Deko3DDevice::TexSizeSize, run_first * 16,
+                                              run_count * 16, run);
+                        run_count = 0;
+                    }
+                };
+                for (uint32_t mask = p->tsxMask[st]; mask;) {
+                    const uint32_t k = uint32_t(__builtin_ctz(mask));
+                    mask &= mask - 1;
+                    if (k >= n || k >= 32)
+                        continue;
+                    const uint32_t id = handles[k] & 0xFFFFFu;
+                    uint32_t dims[2] = {0, 0}, step[2];
+                    if (boundImageSetObj && id < boundImageSetObj->imageSizes.size()) {
+                        dims[0] = boundImageSetObj->imageSizes[id][0];
+                        dims[1] = boundImageSetObj->imageSizes[id][1];
+                    }
+                    Deko3DTexelStepSize(dims[0], dims[1], (texWords[k] >> 26) & 7u, heights, step);
+                    uint32_t entry[4];
+                    const float fx = float(step[0]), fy = float(step[1]);
+                    memcpy(&entry[0], &fx, 4);
+                    memcpy(&entry[1], &fy, 4);
+                    entry[2] = Deko3DRcpTableBits(step[0]);
+                    entry[3] = Deko3DRcpTableBits(step[1]);
+                    const uint32_t e = 64 + k;
+                    if (((texSizeValidHi >> k) & 1) && !memcmp(texSizeShadow[e], entry, sizeof(entry))) {
+                        flush();
+                        continue;
+                    }
+                    if (run_count && e != run_first + run_count)
+                        flush();
+                    if (!run_count)
+                        run_first = e;
+                    memcpy(run[run_count++], entry, sizeof(entry));
+                    memcpy(texSizeShadow[e], entry, sizeof(entry));
+                    texSizeValidHi |= 1u << k;
                 }
                 flush();
             }
@@ -1244,6 +1301,16 @@ namespace plume {
             memcpy(boundVtxBufState, eff, n * sizeof(DkVtxBufferState));
         boundVtxBufStateCount = n;
         boundVtxBufStateValid = true;
+    }
+
+    // ssasr-nx (2026-12-01, the compute scan-out): plume_deko3d.h.
+    void Deko3DBindComputeImage(RenderCommandList *commandList, uint32_t binding, const RenderDescriptorSet *descriptorSet,
+                                uint32_t descriptorIndex) {
+        auto *cl = static_cast<Deko3DCommandList *>(commandList);
+        const auto *set = static_cast<const Deko3DDescriptorSet *>(descriptorSet);
+        if (!cl || !set || descriptorIndex < set->imageFirst)
+            return;
+        dkCmdBufBindImage(cl->cmd, DkStage_Compute, binding, dkMakeImageHandle(descriptorIndex - set->imageFirst));
     }
 
     void Deko3DCommandList::setComputePipelineLayout(const RenderPipelineLayout *pipelineLayout) {
@@ -1659,12 +1726,14 @@ namespace plume {
     void Deko3DCommandList::setDepthBias(float depthBias, float depthBiasClamp, float slopeScaledDepthBias) {
         dkCmdBufSetDepthBias(cmd, depthBias, depthBiasClamp, slopeScaledDepthBias);
         boundGroups[7] = 0;  // banjo-nx (2026-10-19): unknown for the next pipeline that sets a bias
+        boundStateHash = 0;  // port 458 (the cache-key audit): or setPipeline's equal stateHash skips the groups
     }
 
     void Deko3DCommandList::setStencilReference(uint32_t reference) {
         const Deko3DGraphicsPipeline *p = graphicsPipeline;
         dkCmdBufSetStencil(cmd, DkFace_FrontAndBack, p ? p->stencilWriteMask : 0xFF, uint8_t(reference), p ? p->stencilReadMask : 0xFF);
         boundGroups[6] = 0;  // banjo-nx (2026-10-19): unknown for the next pipeline that sets the stencil values
+        boundStateHash = 0;  // port 458: as setDepthBias
     }
 
     void Deko3DCommandList::clearColor(uint32_t attachmentIndex, RenderColor color, const RenderRect *rects, uint32_t rectsCount) {
@@ -1957,6 +2026,15 @@ namespace plume {
     }
 
     // renut-ultimate (2026-11-08, Deko3DOptions::depthResolveLazy).
+    // Port 426 (Theft4-NX; plume_deko3d.h).
+    void Deko3DInvalidateZcull(RenderCommandList *commandList) {
+        Deko3DCommandList *cl = static_cast<Deko3DCommandList *>(commandList);
+        if (!cl || !Deko3DGetOptions().zcull)
+            return;
+        cl->flushBarriers();
+        dkCmdBufBarrier(cl->cmd, DkBarrier_None, DkInvalidateFlags_Zcull);
+    }
+
     void Deko3DCommandList::deferBoundDepth() {
         if (!depthDirty)
             return;
@@ -2185,7 +2263,59 @@ namespace plume {
 
     void Deko3DCommandList::buildBottomLevelAS(const RenderAccelerationStructure *, RenderBufferReference, const RenderBottomLevelASBuildInfo &) {}
     void Deko3DCommandList::buildTopLevelAS(const RenderAccelerationStructure *, RenderBufferReference, RenderBufferReference, const RenderTopLevelASBuildInfo &) {}
-    void Deko3DCommandList::discardTexture(const RenderTexture *) {}
+    // Port 558 (watchdogs-nx's plume-deko3d-uam-size-guard.patch, 2026-12-03; Deko3DOptions::discardClears): renut calls
+    // this for a target it has just made (no defined content yet; D3D12 wants it discarded or cleared). Off, nothing is
+    // done and the target holds whatever its memory held (on the console, a reused target's old tiles showed through
+    // Watch Dogs' and Far Cry 4's menus as stripes). On, it is cleared as resolvePendingDepth binds a view: the target alone,
+    // the whole of it, then the bound framebuffer again; a compressed depth target is decompressed after its clear, so no
+    // compressed tiles and no pending resolve are left. 2D and 2D multisampled colour and depth targets only.
+    void Deko3DCommandList::discardTexture(const RenderTexture *texture) {
+        if (!Deko3DGetOptions().discardClears)
+            return;
+        const Deko3DTexture *t = static_cast<const Deko3DTexture *>(texture);
+        if (!t || !t->valid || (t->type != DkImageType_2D && t->type != DkImageType_2DMS))
+            return;
+        const bool depth = (t->desc.flags & RenderTextureFlag::DEPTH_TARGET) != 0;
+        if (!depth && !(t->desc.flags & RenderTextureFlag::RENDER_TARGET))
+            return;
+        flushBarriers();
+        markUsed(t);
+        if (g_deko3dTrace)
+            Deko3DTraceToken("Cx");
+        const DkImageView view = t->defaultView();
+        if (depth) {
+            dkCmdBufBindRenderTargets(cmd, nullptr, 0, &view);
+        } else {
+            const DkImageView *colors[1] = {&view};
+            dkCmdBufBindRenderTargets(cmd, colors, 1, nullptr);
+        }
+        boundTargetsSerial = 0;  // sameTargetsKept: the GPU has this one bound now
+        workSinceFragmentWait = true;
+        const DkScissor all = {0, 0, 16384, 16384};
+        dkCmdBufSetScissors(cmd, 0, &all, 1);
+        if (depth) {
+            dkCmdBufClearDepthStencil(cmd, true, 1.0f, 0xFF, 0);
+            if (t->compressed) {
+                dkCmdBufResolveDepthValues(cmd);  // the clear's compressed tiles, decompressed here
+            }
+            t->depthUnresolved = false;
+            t->depthPending = false;
+        } else {
+            dkCmdBufClearColorFloat(cmd, 0, DkColorMask_RGBA, 0.0f, 0.0f, 0.0f, 0.0f);
+        }
+        restoreScissors();
+        if (framebuffer) {
+            const DkImageView *colors[8];
+            for (uint32_t i = 0; i < framebuffer->colorCount; i++)
+                colors[i] = &framebuffer->colors[i];
+            dkCmdBufBindRenderTargets(cmd, colors, framebuffer->colorCount, framebuffer->hasDepth ? &framebuffer->depth : nullptr);
+            boundTargetsSerial = framebuffer->serial;
+        } else {
+            dkCmdBufBindRenderTargets(cmd, nullptr, 0, nullptr);
+        }
+        Deko3DStats &st = GetDeko3DStats();
+        st.discardClears.store(st.discardClears.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+    }
     void Deko3DCommandList::resetQueryPool(const RenderQueryPool *, uint32_t, uint32_t) {}
 
     void Deko3DCommandList::writeTimestamp(const RenderQueryPool *queryPool, uint32_t queryIndex) {
@@ -2510,10 +2640,19 @@ namespace plume {
         return swapchain;
     }
 
-    void Deko3DCommandQueue::executeCommandLists(const RenderCommandList **commandLists, uint32_t count, RenderCommandSemaphore **, uint32_t, RenderCommandSemaphore **, uint32_t, RenderCommandFence *signalFence) {
+    void Deko3DCommandQueue::executeCommandLists(const RenderCommandList **commandLists, uint32_t count, RenderCommandSemaphore **waitSemaphores, uint32_t waitSemaphoreCount, RenderCommandSemaphore **, uint32_t, RenderCommandFence *signalFence) {
         // One queue: its order already serialises what semaphores order in Vulkan (acquires and presents are queue
         // operations in deko3d).
         checkQueue(device, "before a submission");  // port 167
+        // pgr4-nx (2026-12-07, Deko3DAcquireImageOnCpu): a swap chain image taken on the CPU, waited for here, before
+        // the lists that draw into it (where dkQueueAcquireImage's wait stood when made right before the submission).
+        for (uint32_t i = 0; waitSemaphores && i < waitSemaphoreCount; i++) {
+            Deko3DCommandSemaphore *sem = static_cast<Deko3DCommandSemaphore *>(waitSemaphores[i]);
+            if (sem && sem->pending) {
+                dkQueueWaitFence(device->queue, &sem->fence);
+                sem->pending = false;
+            }
+        }
         for (uint32_t i = 0; i < count; i++) {
             const Deko3DCommandList *cl = static_cast<const Deko3DCommandList *>(commandLists[i]);
             if (cl && cl->list) {
@@ -2634,7 +2773,9 @@ namespace plume {
             t->ownsMemory = false;
             DkImageLayoutMaker m;
             dkImageLayoutMakerDefaults(&m, device->dk);
-            m.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_HwCompression | DkImageFlags_Usage2DEngine;
+            m.flags = DkImageFlags_UsageRender | DkImageFlags_UsagePresent | DkImageFlags_Usage2DEngine |
+                      (Deko3DGetOptions().swapchainCompression ? DkImageFlags_HwCompression : 0u) |  // ssasr-nx (2026-12-01)
+                      (Deko3DGetOptions().swapchainLoadStore ? DkImageFlags_UsageLoadStore : 0u);
             m.format = format;
             m.dimensions[0] = w;
             m.dimensions[1] = h;
@@ -2642,6 +2783,18 @@ namespace plume {
             const uint32_t size = uint32_t(dkImageLayoutGetSize(&t->layout));
             const uint32_t align = dkImageLayoutGetAlignment(&t->layout);
             DkMemBlock block = device->makeBlock(alignUp(size, std::max<uint32_t>(align, DK_MEMBLOCK_ALIGNMENT)), DkMemBlockFlags_GpuCached | DkMemBlockFlags_Image, "swapchain image");
+            if (!block) {
+                // sasrt-nx (2026-12-02; the 1.0.x crash log on the user's card: dkImageInitialize on a null block here,
+                // the heap out): no swapchain this time. makeBlock raised the memory emergency (the renderer frees what
+                // it can at its next frame); the present is skipped and the next one tries again (needsResize).
+                logf("swapchain image %u of %ux%u: no memory block for %u KiB; tried again at the next present", i, w, h,
+                     size >> 10);
+                textures.clear();
+                for (DkMemBlock b : blocks)
+                    device->destroyBlock(b);
+                blocks.clear();
+                return false;
+            }
             blocks.push_back(block);
             dkImageInitialize(&t->image, &t->layout, block, 0);
             t->valid = true;
@@ -2658,7 +2811,8 @@ namespace plume {
         // port 165: Deko3DOptions::swapInterval refreshes an image with vsync
         const uint32_t interval = std::min<uint32_t>(std::max<uint32_t>(Deko3DGetOptions().swapInterval, 1u), 4u);
         dkSwapchainSetSwapInterval(swapchain, vsync ? interval : 0);
-        logf("swapchain: %u images of %ux%u (format %d), swap interval %u", count, w, h, int(format), vsync ? interval : 0u);
+        logf("swapchain: %u images of %ux%u (format %d, %s), swap interval %u", count, w, h, int(format),
+             Deko3DGetOptions().swapchainCompression ? "compressed" : "not compressed", vsync ? interval : 0u);
         return true;
     }
 
@@ -2695,6 +2849,25 @@ namespace plume {
         if (!swapchain)
             return false;
         dkQueuePresentImage(device->queue, swapchain, int(textureIndex));
+        return true;
+    }
+
+    // pgr4-nx (2026-12-07, pgr4_present_cpu_acquire): plume_deko3d.h. dkSwapchainAcquireImage touches only the swap
+    // chain's window (NWindow, under its own mutex), not the queue: the render thread takes the image while the command
+    // stage submits, and the stage (or whichever thread submits) puts the queue's wait in at the submission.
+    bool Deko3DAcquireImageOnCpu(RenderSwapChain *swapChain, RenderCommandSemaphore *semaphore, uint32_t *textureIndex) {
+        Deko3DSwapChain *sc = static_cast<Deko3DSwapChain *>(swapChain);
+        Deko3DCommandSemaphore *sem = static_cast<Deko3DCommandSemaphore *>(semaphore);
+        if (!sc || !sc->swapchain || !sem || !textureIndex)
+            return false;
+        int slot = -1;
+        DkFence fence{};
+        dkSwapchainAcquireImage(sc->swapchain, &slot, &fence);
+        if (slot < 0)
+            return false;
+        sem->fence = fence;
+        sem->pending = true;
+        *textureIndex = uint32_t(slot);
         return true;
     }
 

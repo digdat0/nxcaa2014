@@ -146,11 +146,14 @@ constexpr size_t kFrames = 10;
 constexpr unsigned kCounterCount = 64;
 }  // namespace
 extern "C" const char* RexAppBuildStamp(void);  // port 193: switch_crash_hooks.c (weak), app/src/build_stamp.cpp
+extern "C" void RexReadCensusDump(FILE* f);  // kanelynch-nx: exception_handler_switch.cpp
+extern "C" uint32_t g_rex_read_census;
 extern "C" uint8_t* RexGmBase(void);            // ssasr-nx (loads batch M1): guest_memory_switch.cpp, the guest window
 namespace {
 // banjo-nx (2026-11-01, the public build; port 230): whether rex_profile.log is written (logging on, or stack
 // sampling).
 bool g_write_reports = true;
+std::atomic<bool> g_perf_add_on{true};  // port 459: RexSwitchPerfAdd's counting, g_write_reports once latched
 
 // In <NRO folder>/logs/rex/ (switch_crash_hooks.c computes it at startup).
 std::string ReportPath() {
@@ -880,6 +883,7 @@ void Report(u64 elapsed_ticks, u64 tick_freq, u64 counters_last[kCounterCount],
                 double(counters_now[20] - counters_last[20]) / seconds,
                 double(counters_now[19] - counters_last[19]) / seconds);
   // Work the game sends to the GPU, per presented frame. One screen is
+  RexReadCensusDump(f);  // kanelynch-nx (2026-12-05): switch_read_fault_census (exception_handler_switch.cpp)
   // 1280x720 = 921,600 pixels.
   const auto delta = [&](unsigned id) { return double(counters_now[id] - counters_last[id]); };
   const double frames = delta(0);
@@ -889,11 +893,12 @@ void Report(u64 elapsed_ticks, u64 tick_freq, u64 counters_last[kCounterCount],
   const u64 audio_peak = g_counter_shards[0].c[23].exchange(0, std::memory_order_relaxed);  // a max: set 0's
   std::fprintf(f,
                "     audio: %.0f client blocks mixed, %.0f requests without data, "
+               "%.0f silent gaps inside sound in the game's own blocks (%.0f blocks, up to 256 ms each), "
                "%.0f/%.0f audout buffers with non-zero PCM, %.0f saturated samples (above 1.0 before clipping), "
-               "%.0f buffers with a peak of 0.98 or more, maximum peak %.3f | audout played %.0f samples (%.0f Hz), "
+               "%.0f non-finite, %.0f buffers with a peak of 0.98 or more, maximum peak %.3f | audout played %.0f samples (%.0f Hz), "
                "%.0f wakes with every buffer released | console in %s mode\n",
-               delta(24), delta(25), delta(26), delta(27), delta(21), delta(22), double(audio_peak) / 10000.0,
-               delta(57), delta(57) / seconds, delta(58),
+               delta(24), delta(25), delta(34), delta(33), delta(26), delta(27), delta(21), delta(59), delta(22),
+               double(audio_peak) / 10000.0, delta(57), delta(57) / seconds, delta(58),
                rex::ui::switch_saltynx::BaseMode(appletGetOperationMode() == AppletOperationMode_Console)
                    ? "docked"
                    : "handheld");
@@ -1030,12 +1035,14 @@ void Report(u64 elapsed_ticks, u64 tick_freq, u64 counters_last[kCounterCount],
                "timestamp timer ticks %.0f | UpdateGuestClock %.0f calls, %.0f contended | ObjectTable lookups "
                "%.0f, %.0f contended | VolumeChangeMask %.0f | vblank thread wakes %.0f | native audio DSP calls "
                "%.0f, %.0f mismatches | critical-section host waits %.0f | signals with nobody blocked (no wake "
-               "syscall, thread_signal_skip_idle) %.0f\n",
+               "syscall, thread_signal_skip_idle) %.0f | in the window (port 405): event releases taken by a thread "
+               "that began waiting after them %.0f (thread_event_pulse_exact's case), PulseEvent %.0f, "
+               "SignalObjectAndWait on an event %.0f\n",
                delta(40) / seconds, delta(41) / seconds, delta(42) / seconds, delta(43) / seconds,
                delta(44) / seconds, delta(45) / seconds, delta(46) / seconds, delta(47) / seconds,
                delta(48) / seconds, delta(49) / seconds, delta(50) / seconds, delta(51) / seconds,
                delta(52) / seconds, delta(53) / seconds, delta(54) / seconds, delta(55) / seconds,
-               delta(56) / seconds);
+               delta(56) / seconds, delta(60), delta(61), delta(62));
   if (frames > 0) {
     std::fprintf(f,
                  "     per frame: %.0f draws | scissor %.1f screens | %.1f submits | "
@@ -1458,6 +1465,10 @@ void ProfilerMain(void*) {
     const std::string value = rex::cvar::GetFlagByName("switch_profile_addresses");
     g_addr_census = sample_stacks && (value == "true" || value == "1");
   }
+  {  // kanelynch-nx (2026-12-05): the emulated-read census (the title's cvar switch_read_fault_census)
+    const std::string value = rex::cvar::GetFlagByName("switch_read_fault_census");
+    if (value == "true" || value == "1") g_rex_read_census = 1;
+  }
   // blur-nx (2026-11-16, the 15 ms batch): the interval between two stack samples, from the title's cvar
   // switch_profile_stacks_ms (1 when it has none). Each sample pauses one game thread (svcSetThreadActivity), reads its
   // context and stack and resumes it, from a thread above every game thread: at 1 ms that is ~1,000 pauses and ~5,000
@@ -1476,6 +1487,7 @@ void ProfilerMain(void*) {
   // banjo-nx (2026-11-01, the public build; port 230): rex_profile.log only with logging on (log_level not "off"),
   // or with stack sampling; port 193's copy of the last one only then too.
   g_write_reports = rex::cvar::GetFlagByName("log_level") != "off" || sample_stacks;
+  g_perf_add_on.store(g_write_reports, std::memory_order_relaxed);  // port 459
   // Port 193 (TFU-nx's): the last launch's report kept as rex_profile.prev.log, and the build stamp first.
   if (g_write_reports) {
     const std::string prev = std::string(RexSwitchLogDir()) + "rex_profile.prev.log";
@@ -2159,10 +2171,21 @@ void RexSwitchPerfCount(unsigned id) {
  * chunks committed on touch, 18 chunks mapped into a view on touch,
  * 21 clipped audio samples, 22 audio buffers with a peak of 0.98 or more.
  */
+// Port 459 (2026-11-30; a sweep of the tree for hot-path costs): false once the profiler has found that it writes no
+// report (log_level "off" and no stack sampling, a release's): the counters RexSwitchPerfAdd adds to are read only by
+// the report (Report returns before reading them without one), so their atomic adds (object lookups, critical-section
+// waits, clock reads: ~20,000 a second in Blur) are left out (g_perf_add_on, beside g_write_reports). RexSwitchPerfCount
+// (the overlay's frames) is unchanged.
 void RexSwitchPerfAdd(unsigned id, u64 value) {
-  if (id < kCounterCount) {
+  if (id < kCounterCount && g_perf_add_on.load(std::memory_order_relaxed)) {
     CounterOf(id).fetch_add(value, std::memory_order_relaxed);
   }
+}
+
+// Port 542: whether RexSwitchPerfAdd counts (a report reads the counters). The audio gap counter scans mixed frames
+// only while this is true.
+bool RexSwitchPerfAddOn(void) {
+  return g_perf_add_on.load(std::memory_order_relaxed);
 }
 
 /* max counter (23 = audio mix peak in ten-thousandths; the report resets it to 0). */

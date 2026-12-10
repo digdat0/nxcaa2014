@@ -29,9 +29,8 @@ import tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NO_HALVES = True  # ssasr-nx (2026-11-30): --no-census-halves; port 461: the base's default (--census-halves adds them)
 BATCH_OFF = False  # ssasr-nx (2026-12-01): --census-batch-off
-UAM = os.path.join(ROOT, 'out', 'deko3d_tools', 'uam-build', 'uam.exe')
-TAG = b'uam110-sw8-bnx4\0'  # NCAA 2014 port: this NRO's kCacheTag is bnx4 (the base's newer tool says bnx6); keep in step with the NRO and our uam build.
-_UNUSED_BASE_TAG = b'uam110-sw8-bnx6\0'  # banjo_renut_deko3d.cpp kCacheTag (16 bytes with its terminator) (bnx5: port 521, uam patch 9; bnx6: port 535, uam patch 10)
+UAM = os.path.join(ROOT, 'out', 'deko3d_tools', 'uam-build', 'uam' + ('.exe' if os.name == 'nt' else ''))  # port 637
+TAG = b'uam110-sw8-bnx7\0'  # banjo_renut_deko3d.cpp kCacheTag (16 bytes with its terminator) (bnx5: port 521, uam patch 9; bnx6: port 535, uam patch 10; bnx7: port 612, uam patch 14)
 DEFINE_RE = re.compile(r'#define SPIRV_CROSS_CONSTANT_ID_(\d+) (\S+)')
 
 

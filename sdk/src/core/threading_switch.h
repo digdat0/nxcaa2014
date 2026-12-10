@@ -154,6 +154,16 @@ bool RexSwitchSetCurrentThreadPriorityOk(int priority);
 /* nxcaa2014 (2026-12-05): the current thread raised to 'priority' (a lower number runs first); false, and nothing
  * changed, when it already runs at that priority or above it, or the kernel refuses. */
 bool RexSwitchRaiseCurrentThreadPriority(int priority);
+/* gears-nx (2026-11-20): the current thread's core mask (bits 0-3), 0 when the kernel does not say. */
+unsigned RexSwitchCurrentThreadCoreMask(void);
+/* gears-nx (2026-11-20): the current thread's kernel handle (0 if unknown) and priority (-1 if unknown), and another
+ * thread's priority set by its handle (whether the kernel accepted it). */
+unsigned RexSwitchCurrentThreadHandle(void);
+int RexSwitchCurrentThreadPriority(void);
+bool RexSwitchSetThreadPriorityOf(unsigned handle, int priority);
+/* gears-nx (2026-11-20): the current thread's cores, any of the process's (core 3 too, unlike
+ * RexSwitchSetCurrentThreadMask); its priority is left alone. Whether the kernel accepted it. */
+bool RexSwitchSetCurrentThreadCores(int preferred, unsigned mask);
 
 /*
  * Preferred core of the current thread, without touching its mask (not an exclusive affinity: the

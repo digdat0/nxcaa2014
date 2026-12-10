@@ -137,6 +137,75 @@ uint32_t g_rex_exc_neon_fix = 1;
  */
 bool (*g_rex_hot_read_hook)(uint64_t host_address) = nullptr;
 uint64_t g_rex_hot_read_unwatches = 0;
+
+/*
+ * kanelynch-nx (2026-12-05): the emulated-read census (the title's cvar switch_read_fault_census, read by name in
+ * switch_perf.cpp). Kane & Lynch's first console profile had ~95,000 emulated reads a second with the hot-read
+ * unwatch in place: pages watched again as fast as they are read. Per 10 s the profile names the guest pages read
+ * through the shadow most often and the host code that read them, and how often the unwatch hook removed a watch.
+ * Only one thread of the process is inside a user exception at a time (above), so the tables need no atomics.
+ */
+uint32_t g_rex_read_census = 0;
+struct RexReadCensusSlot {
+  uint64_t key;
+  uint32_t count;
+};
+RexReadCensusSlot g_rex_read_pages[2048];
+RexReadCensusSlot g_rex_read_pcs[2048];
+uint64_t g_rex_read_census_total = 0, g_rex_read_census_unwatched = 0, g_rex_read_census_dropped = 0;
+}
+
+namespace {
+void ReadCensusAdd(RexReadCensusSlot* table, uint64_t key) {
+  const uint64_t h = (key * 0x9E3779B97F4A7C15ull) >> 53;  // 11 bits
+  for (uint32_t probe = 0; probe < 16; ++probe) {
+    RexReadCensusSlot& s = table[(h + probe) & 2047];
+    if (s.count == 0) {
+      s.key = key;
+      s.count = 1;
+      return;
+    }
+    if (s.key == key) {
+      ++s.count;
+      return;
+    }
+  }
+  ++g_rex_read_census_dropped;
+}
+}  // namespace
+
+extern "C" void RexReadCensusDump(FILE* f) {
+  if (!g_rex_read_census || !f) return;
+  const auto top = [&](RexReadCensusSlot* table, const char* what, bool pc) {
+    RexReadCensusSlot best[16] = {};
+    for (uint32_t i = 0; i < 2048; ++i) {
+      const RexReadCensusSlot s = table[i];
+      if (!s.count) continue;
+      for (int k = 0; k < 16; ++k) {
+        if (s.count > best[k].count) {
+          for (int m = 15; m > k; --m) best[m] = best[m - 1];
+          best[k] = s;
+          break;
+        }
+      }
+      table[i] = {};
+    }
+    std::fprintf(f, "     read census, %s:", what);
+    for (const auto& b : best) {
+      if (!b.count) break;
+      if (pc)
+        std::fprintf(f, " image+0x%" PRIx64 " x%u;", b.key, b.count);
+      else
+        std::fprintf(f, " %08" PRIx64 " x%u;", b.key << 12, b.count);
+    }
+    std::fprintf(f, "\n");
+  };
+  std::fprintf(f, "     read census (switch_read_fault_census): %" PRIu64 " emulated reads, %" PRIu64
+               " of them unwatched their page, %" PRIu64 " not tallied (tables full)\n",
+               g_rex_read_census_total, g_rex_read_census_unwatched, g_rex_read_census_dropped);
+  top(g_rex_read_pages, "guest pages", false);
+  top(g_rex_read_pcs, "the reading code", true);
+  g_rex_read_census_total = g_rex_read_census_unwatched = g_rex_read_census_dropped = 0;
 }
 
 static_assert(sizeof(ThreadExceptionDump) <= REX_EXC_DUMP,
@@ -527,6 +596,7 @@ void WriteCrashFile(const char* data, size_t len) {
 extern "C" __attribute__((weak)) const char* RexSwitchStderrRecent(size_t* len);
 
 extern "C" const char* RexAppBuildStamp(void);  // port 193: switch_crash_hooks.c (weak), app/src/build_stamp.cpp
+extern "C" int RexCrashCurrentGuestBacktrace(uint32_t* out_addrs, int max_frames);
 
 extern "C" void RexSwitchCrashLog(const char* reason, const ThreadExceptionDump* ctx,
                                   uint64_t stack, uint64_t pc) {
@@ -600,6 +670,16 @@ extern "C" void RexSwitchCrashLog(const char* reason, const ThreadExceptionDump*
   }
 
   ScanStack(b, ctx ? ctx->sp.x : stack, base, text_lo, text_hi);
+  {
+    uint32_t guest_frames[24];
+    const int n_guest = RexCrashCurrentGuestBacktrace(guest_frames, 24);
+    if (n_guest > 0) {
+      Append(b, "guest backtrace (PPC LR + stack):\n");
+      for (int i = 0; i < n_guest; ++i) {
+        Append(b, "  #%02d 0x%08x\n", i, guest_frames[i]);
+      }
+    }
+  }
   Append(b, "\n");
   WriteCrashFile(b.data, b.len);
   // blur-nx (2026-11-18): with every log off, stderr is kept in memory (switch_crash_hooks.c): its last lines go into
@@ -810,7 +890,16 @@ void WriteBack(const Exception& ex, const HostThreadContext& tc, ThreadException
      */
     if (!is_write && has_permission && access == REX_GM_READ && EmulateViaShadow(ctx)) {
       RexSwitchPerfCount(1);
-      NoteWatchedRead(far);
+      if (g_rex_read_census) {  // kanelynch-nx (2026-12-05): switch_read_fault_census
+        const uint64_t before = g_rex_hot_read_unwatches;
+        ++g_rex_read_census_total;
+        ReadCensusAdd(g_rex_read_pages, (far - reinterpret_cast<uint64_t>(RexGmBase())) >> 12);
+        ReadCensusAdd(g_rex_read_pcs, (ctx->pc.x - 4) - reinterpret_cast<uint64_t>(&_start));
+        NoteWatchedRead(far);
+        g_rex_read_census_unwatched += g_rex_hot_read_unwatches - before;
+      } else {
+        NoteWatchedRead(far);
+      }
       RexResumeFromException(ctx);
     }
 

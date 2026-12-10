@@ -9,6 +9,11 @@ differ where they name the game (its own manifest, shader finder, tomls). You ne
 Windows; LLVM clang and the Visual Studio Build Tools (CMake and Ninja) for the PC build (`tools/pc_env.bat` names the
 paths); devkitA64, libnx and deko3d from [devkitPro](https://devkitpro.org) for the Switch; Python 3 with `xxhash` and
 `Pillow`. The deko3d host tools (`out/deko3d_tools`: SPIRV-Cross and the PC uam) come from `tools/deko3d_build_tools.sh`.
+After the base changes uam (uam patches 9-12: ports 521, 535, 539 and 551), rebuild the PC uam before rebuilding a port's
+DKSH cache or running tools/nvir_equiv.py / tools/shader_equiv.py: the script configures `out/deko3d_tools/uam-build`
+with CMake first. A folder holding only a copied `uam.exe` has no build files, so `ninja -C out/deko3d_tools/uam-build
+uam_tool` alone fails there (vivapinata-nx's note, 2026-12-04); once configured, that ninja line rebuilds it. The
+equivalence tools need numpy.
 
 ## 1. The game
 
@@ -74,6 +79,12 @@ console measurement, make the DKSH cache from a pipeline list (`python tools/dek
 first run does not compile while it draws. `renut_release_shaders.py` makes the release build's (`app/out/renut_switch_release`: the
 shader table without SPIR-V, and `sd/deko3d_glsl.bin` to put next to the NRO for tests). `BANJO_CENTROID=0` (or
 `switch_shaders.ps1 -NoCentroid`) translates without centroid sampling.
+
+A port that adds its own words to plume's texture size buffer (the "texture sizes" block the shaders read a fetch's size
+from) puts them at entry 96 or above: entries 0-95 are the base's, 64-95 since port 478 (`ssasr_gpu_texel_step_size`:
+the texel step of fetch constant k at entry 64 + k, which plume writes per draw; the buffer has 96 entries). Viva
+Pinata's own floats were at 64-127 and collided after its sync (vivapinata-nx moved them to 96-159, the buffer 160
+entries).
 
 ## 4. The Switch build
 
