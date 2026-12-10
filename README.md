@@ -4,6 +4,12 @@ Made from renut_nx_ultimate_installer (below). State on 2026-12-03: configured f
 `release/` holds no NRO. The game's files are copied into the zip as they are (no packing or re-encodes yet). The
 shader records come from the port's `tools/ncaa_shader_files.py` (601 shaders, in `qkl_boot.AST` and `qkl_misc.AST`).
 
+2026-12-10, the port rebased to upstream 662: `py/` and `release/shader_common.h` synced from it (two new pass files),
+and the 41 sampled shaders come out the same in Pyodide as in system Python. Still to do before a release:
+- rebuild `wasm/renut_hlsl` (the translator changed) and `wasm/uam` (the compiler changed), then set `CACHE_TAG` in
+  `lib/variants.js` to the port's `uam110-sw8-bnx7`; **not before**, or the console would take an old cache as current;
+- build the NRO with `-DBANJO_RENUT_RELEASE_SHADERS=ON`, then `tools/make_release.py` and the tests of step 4.
+
 ---
 
 # renut_nx_ultimate_installer

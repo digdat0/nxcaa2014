@@ -16,7 +16,10 @@ const updateDetected = $('update-detected');
 const create = $('create'), compileBox = $('compile'), bar = $('bar'), logBox = $('log');
 // no-cache (blur-nx-installer, 2026-11-19): the browser asks the server whether its copy is current, so a copy it
 // cached (GitHub Pages allows 10 minutes) never meets a newer release
-const manifest = fetch('./release/manifest.json', { cache: 'no-cache' }).then((r) => r.json());
+const manifest = fetch('./release/manifest.json', { cache: 'no-cache' }).then((r) => {
+  if (!r.ok) throw new Error('this page has no release yet (no release/manifest.json), so it cannot make a package');
+  return r.json();
+});
 const game = fetch('./game.json', { cache: 'no-cache' }).then((r) => r.json());
 let entries = null;
 let dlc = [];  // [{ path (under dlc/), size, file }]
@@ -42,7 +45,8 @@ game.then((g) => {
   if (g.texts?.movies) $('movies-text').innerHTML = g.texts.movies;  // the game's figures, when game.json has them
   if (g.texts?.audio) $('audio-text').innerHTML = g.texts.audio;
   create.textContent = `Create ${g.package}.zip`;
-  manifest.then((m) => { $('version').textContent = `version ${m.version}`; });
+  manifest.then((m) => { $('version').textContent = `version ${m.version}`; },
+                (e) => { show('bad', e.message); });
 });
 
 function log(text, error = false) {
