@@ -1012,3 +1012,19 @@ Gameplay is GPU-bound: frame 24-27 ms, GPU 20-23 ms, render thread 10-12 ms (1,4
 6. CPU (machine copies, mixer native, CG-13): the render thread and guest CPU are not the limit until the GPU is under about 16 ms. Later.
 7. Latency: input to present 44-79 ms, a queue behind the GPU-bound frames; falls with the frame time.
 8. Hygiene: "exponent adjust" warning (804 binds a 10 s, all negative; values may be 2^adjust too small, check where); 24 harmless failed opens of cache:\Replays; merge the 1856 shader cache into the predicted v1 cache before release.
+
+### Bundled build: checked full-screen take, longer GPU profile (2026-12-09)
+
+- PC capture crowd_exh frame 10444 (tools/rdc_take.py): every draw that follows a copy of its target with a full-size
+  viewport covers the whole target. The passes with smaller viewports (20x11, 1x1) are rejected by the viewport test.
+- nxcaa_fullscreen_take (0 off, 1 checked, 2 unchecked; game menu row 2, live). 1 skips the copy only when the vertex
+  shader passes its position through (tools/passthrough_vs.py: 15 of 222, header render/nxcaa_passthrough_vs.h,
+  regenerate when the shaders are translated again), culling and user clip plane are off, and the vertices form an
+  axis-aligned rectangle over every pixel centre. Anything unknown keeps the copy. A "[take]" line every 10 s says how
+  many were taken and why the others were kept; a VS outside the list is logged once with its hash.
+- GPU profile list: 60 lines (220 with banjo_renut_diag_gpu_shaders), then the sum of the rest.
+- Exponent adjust: not a picture error. The shader applies it (sasrt_renut_texture_exp_adjust, on); the warning text was
+  out of date and is now an info line that says so.
+- Depth resolves "drawn after all": not done. The draws that force them are tests-and-writes of depth during the scene,
+  which do not overwrite the whole target, so this take cannot apply. At most about 0.4 ms.
+- Shader cache: the console's 1856 cache already holds every predicted variant plus 41 more (7,056 total, version 1).

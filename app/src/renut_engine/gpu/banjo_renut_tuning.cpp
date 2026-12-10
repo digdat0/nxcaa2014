@@ -1,5 +1,6 @@
 // banjo-nx (2026-10-17): see banjo_renut_tuning.h.
 #include "banjo_switch_default.h"  // banjo-nx (port 251): BANJO_SWITCH_DEFAULT
+#include "renut_engine/gpu/ultimate.h"  // nxcaa2014: TextureExpAdjustOn
 #include "renut_engine/gpu/backend/render_thread.h"
 #include "renut_engine/gpu/backend/video.h"
 #include <rex/frame_latency.h>
@@ -1775,8 +1776,11 @@ void StatsGameFrame() {
   if (const uint64_t n = g_exp_adjust[0].exchange(0, std::memory_order_relaxed)) {
     const uint64_t neg = g_exp_adjust[1].exchange(0, std::memory_order_relaxed);
     const uint64_t pos = g_exp_adjust[2].exchange(0, std::memory_order_relaxed);
-    REXLOG_WARN("[renut] exponent adjust: {} texture binds with a fetch exponent adjust ({} negative, {} positive), "
-                "which Renut does not apply (the sampled values are 2^adjust too large or small)", n, neg, pos);
+    REXLOG_INFO("[renut] exponent adjust: {} texture binds with a fetch exponent adjust ({} negative, {} positive), "
+                "{}", n, neg, pos,
+                banjo::renut_gpu::TextureExpAdjustOn()
+                    ? "applied in the shader (sasrt_renut_texture_exp_adjust)"
+                    : "which Renut does not apply (the sampled values are 2^adjust too large or small)");
   }
   if (REXCVAR_GET(banjo_deko3d_skin_once)) {
     uint64_t k[8];

@@ -2,6 +2,7 @@
  * @file    gpu/render/draw.cpp
  */
 #include "renut_engine/gpu/render/draw.h"
+#include "renut_engine/gpu/render/nxcaa_passthrough_vs.h"  // nxcaa2014: the full-screen take
 #include "renut_engine/gpu/stage_census.h"  // blur-nx (2026-11-17, the Renut audit's census)
 #include "renut_engine/gpu/host_batch.h"  // blur-nx (2026-11-18, the Renut host batch)
 #include "renut_engine/gpu/render/smaa.h"
@@ -3489,40 +3490,73 @@ REXCVAR_DEFINE_BOOL(dmc_renut_handover_fullscreen_take, false, "Banjo/Renut",
                     "Wrong if the rectangle does not cover the target (its corners are not checked). false: as before. "
                     "Read at start")
     .lifecycle(::rex::cvar::Lifecycle::kInitOnly);
-void DmcFullscreenTakeLocked(const GuestDevice &device, const Targets &t, const ShaderRecord *ps, const DrawCall &call,
-                             u32 color_mask) {
-  static const bool on = REXCVAR_GET(dmc_renut_handover_fullscreen_take);
-  if (!on || !IsDeko3D() || t.color_count == 0 || !ps || !ps->entry) [[likely]]
+// nxcaa2014 (2026-12-09): the same take with the corners checked (NxcaaRectCoversLocked, below the declarations it
+// reads): the copy is skipped only when the draw's vertex shader is one that passes its position through and the
+// rectangle's own corners cover the target. Live (the game menu's "Skip full-screen copies" row).
+REXCVAR_DEFINE_INT32(nxcaa_fullscreen_take, 0, "Banjo/Renut",
+                     "nxcaa2014: skip a resolve copy that the next draw overwrites whole. 0: off (the copy is drawn). "
+                     "1: only when the rectangle's corners are known to cover the target. 2: as "
+                     "dmc_renut_handover_fullscreen_take, corners unchecked. Applies at once")
+    .range(0, 2);
+bool NxcaaRectCoversLocked(const GuestDevice &device, const DrawCall &call, const ShaderRecord &vs,
+                           const ViewportState &vp, const Targets &t, const HostSurface &c);
+void NxcaaTakeReportLocked(int mode);
+// Why a handed target's draw was or was not taken (NxcaaTakeReportLocked's 10 s line).
+enum NxcaaTakeWhy : int {
+  kTakeTaken, kTakeState, kTakeShape, kTakeBlend, kTakeViewport, kTakeShader, kTakeCullClip, kTakeVertices,
+  kTakeNotCovering, kTakeWhyCount
+};
+uint64_t g_nxcaa_take_why[kTakeWhyCount];
+void DmcFullscreenTakeLocked(const GuestDevice &device, const Targets &t, const ShaderRecord *vs, const ShaderRecord *ps,
+                             const DrawCall &call, u32 color_mask) {
+  static const bool base_on = REXCVAR_GET(dmc_renut_handover_fullscreen_take);
+  const int mode = base_on ? 2 : REXCVAR_GET(nxcaa_fullscreen_take);
+  if (!IsDeko3D() || t.color_count == 0 || !ps || !ps->entry) [[likely]]
     return;
   bool any_handed = false;
   for (u32 i = 0; i < t.color_count && i < 4; ++i)
     any_handed |= t.colors[i] && t.colors[i]->handed;
   if (!any_handed) [[likely]]
     return;
+  NxcaaTakeReportLocked(mode);
+  if (mode == 0)
+    return;
   const d3d::ControlPacket &cp = device.dev().m_ControlPacket;
-  if ((u32(cp.DepthControl) & 3u) != 0u)  // stencil or depth test on
+  if ((u32(cp.DepthControl) & 3u) != 0u) {  // stencil or depth test on
+    ++g_nxcaa_take_why[kTakeState];
     return;
+  }
   const u32 cc = u32(cp.ColorControl);
-  if (((cc & 8u) && (cc & 7u) != 7u) || (cc & 16u))  // the alpha test (as sc.alpha_test_func), alpha to coverage
+  if (((cc & 8u) && (cc & 7u) != 7u) || (cc & 16u) ||  // the alpha test (as sc.alpha_test_func), alpha to coverage
+      (ps->entry->shaderFlags & kShaderFlagPixelKill)) {
+    ++g_nxcaa_take_why[kTakeState];
     return;
-  if (ps->entry->shaderFlags & kShaderFlagPixelKill)
-    return;
+  }
   if ((call.primitive != kRectangleList && call.primitive != kQuadList) || call.indexed || call.count == 0 ||
-      call.count > 4)
+      call.count > 4) {
+    ++g_nxcaa_take_why[kTakeShape];
     return;
+  }
   const ViewportState vp = ComputeViewport(device, t);
   const u32 bc[4] = {u32(cp.BlendControl0), u32(cp.BlendControl1), u32(cp.BlendControl2), u32(cp.BlendControl3)};
   for (u32 i = 0; i < t.color_count && i < 4; ++i) {
     HostSurface *c = t.colors[i];
     if (!c || !c->handed || c->samples != plume::RenderSampleCount::COUNT_1 || ((color_mask >> (4 * i)) & 0xFu) != 0xFu ||
-        (bc[i] & 0x1FFF1FFFu) != 0x00010001u)
+        (bc[i] & 0x1FFF1FFFu) != 0x00010001u) {
+      if (c && c->handed)
+        ++g_nxcaa_take_why[kTakeBlend];
       continue;
+    }
     const int32_t tw = int32_t(c->scale.Size(c->width)), th = int32_t(c->scale.Size(c->height));
-    if (vp.scissor.left > 0 || vp.scissor.top > 0 || vp.scissor.right < tw || vp.scissor.bottom < th)
+    if (vp.scissor.left > 0 || vp.scissor.top > 0 || vp.scissor.right < tw || vp.scissor.bottom < th ||
+        vp.viewport.x > 0.5f || vp.viewport.y > 0.5f || vp.viewport.x + vp.viewport.width < float(tw) - 0.5f ||
+        vp.viewport.y + std::fabs(vp.viewport.height) < float(th) - 0.5f) {
+      ++g_nxcaa_take_why[kTakeViewport];
       continue;
-    if (vp.viewport.x > 0.5f || vp.viewport.y > 0.5f || vp.viewport.x + vp.viewport.width < float(tw) - 0.5f ||
-        vp.viewport.y + std::fabs(vp.viewport.height) < float(th) - 0.5f)
-      continue;
+    }
+    if (mode == 1 && (!vs || !vs->entry || !NxcaaRectCoversLocked(device, call, *vs, vp, t, *c)))
+      continue;  // (the reason is counted there)
+    ++g_nxcaa_take_why[kTakeTaken];
     const plume::RenderRect whole(0, 0, int32_t(c->width), int32_t(c->height));
     DepthHandOverBeforeBindLocked(c, &whole, 1u);  // as a whole clear of it: the last holder takes the image
   }
@@ -10451,6 +10485,164 @@ const VertexDeclarationRecord *DeviceDeclarationLocked(const GuestDevice &device
   return last;
 }
 
+// nxcaa2014 (2026-12-09): whether the draw's rectangle is known to cover every pixel of the colour target 'c'. False
+// for anything not known: a vertex shader outside the pass-through list (tools/passthrough_vs.py), culling or a user
+// clip plane, a position that is not float data at 8in32, a shape that is not an axis-aligned rectangle, a depth
+// outside 0-1. The take then does not happen and the resolve is drawn, as with the switch off.
+bool NxcaaRectCoversLocked(const GuestDevice &device, const DrawCall &call, const ShaderRecord &vs,
+                           const ViewportState &vp, const Targets &t, const HostSurface &c) {
+  const uint64_t hash = vs.entry->hash;
+  const auto *end = std::end(kNxcaaPassthroughVs);
+  const auto *known = std::lower_bound(std::begin(kNxcaaPassthroughVs), end, hash,
+                                       [](const NxcaaPassthroughVs &e, uint64_t h) { return e.hash < h; });
+  if (known == end || known->hash != hash) {
+    ++g_nxcaa_take_why[kTakeShader];
+    static uint64_t said[32];
+    static u32 said_count = 0;
+    if (said_count < 32 && std::find(said, said + said_count, hash) == said + said_count) {
+      said[said_count++] = hash;
+      RGPU_INFO("[take] VS {:016X} is not a pass-through shader: its resolves stay drawn (target {}x{})", hash, c.width,
+                c.height);
+    }
+    return false;
+  }
+  const d3d::ControlPacket &cp = device.dev().m_ControlPacket;
+  const u32 clip_control = cp.ClipControl;
+  if ((u32(cp.ModeControl) & 3u) != 0u || ((clip_control & 0x3Fu) && !(clip_control & 0x10000u)) ||
+      vp.depth_remap[0] != 0.0f) {
+    ++g_nxcaa_take_why[kTakeCullClip];
+    return false;
+  }
+  // The declaration and strides as the draw takes them (the device's, else the bound one, else the shader's fetches).
+  const VertexDeclarationRecord *declaration = nullptr;
+  const u32 *strides = nullptr;
+  if (const u32 va = device.U32(d3d::kDeviceOffsetVertexDeclaration)) {
+    declaration = FindRecord<VertexDeclarationRecord>(va, RecordKind::VertexDeclaration);
+    if (!declaration && va == Video::GuestDevice() + kDeviceDeclarationOffset)
+      declaration = DeviceDeclarationLocked(device);
+  } else if (vs.bound_declaration) {
+    declaration = vs.bound_declaration.get();
+    strides = vs.bound_strides;
+  } else if (const VertexDeclarationRecord *fetch = ShaderFetchDeclarationLocked(const_cast<ShaderRecord &>(vs))) {
+    declaration = fetch;
+    strides = vs.fetch_strides;
+  }
+  const GuestVertexElement *position = nullptr;
+  if (declaration)
+    for (const GuestVertexElement &e : declaration->elements)
+      if (e.Usage == 0 && e.UsageIndex == 0 && u32(e.Type) != kDeclTypeUnused) {
+        position = &e;
+        break;
+      }
+  const u32 verts = call.count;
+  if (!position || u32(position->Stream) >= kMaxVertexStreams ||
+      !((call.primitive == kRectangleList && verts == 3) || (call.primitive == kQuadList && verts == 4))) {
+    ++g_nxcaa_take_why[kTakeVertices];
+    return false;
+  }
+  const DeclType type = DeclType::Decode(BoundDeclType(u32(position->Type)));
+  // k_32_32_FLOAT 37, k_32_32_32_32_FLOAT 38, k_32_32_32_FLOAT 57; x and y unswizzled.
+  const u32 components = type.format == 37 ? 2u : type.format == 57 ? 3u : type.format == 38 ? 4u : 0u;
+  const StreamSource src = GetStreamSource(device, call, vs, strides, u32(position->Stream));
+  const u32 offset = u32(position->Offset);
+  if (!components || type.swizzle[0] != 0 || type.swizzle[1] != 1 || !src.data || !src.stride || src.endian != 2 ||
+      offset + components * 4 > src.stride || uint64_t(call.start_vertex) + verts > src.vertex_count) {
+    ++g_nxcaa_take_why[kTakeVertices];
+    return false;
+  }
+  float x[4], y[4];
+  for (u32 v = 0; v < verts; ++v) {
+    const u8 *at = src.data + size_t(call.start_vertex + v) * src.stride + offset;
+    float value[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+    for (u32 k = 0; k < components; ++k) {
+      u32 word;
+      std::memcpy(&word, at + 4 * k, 4);
+      value[k] = std::bit_cast<float>(__builtin_bswap32(word));
+    }
+    // z as the swizzle gives it (2: the data's, 4: zero, 5: one); w the same, unless the shader makes it 1.
+    const auto pick = [&](u32 s) { return s < 4 ? value[s] : s == 5 ? 1.0f : 0.0f; };
+    const float z = pick(type.swizzle[2]);
+    const float w = known->w_is_one ? 1.0f : pick(type.swizzle[3]);
+    if (!(w == 1.0f) || !(z >= 0.0f && z <= 1.0f)) {
+      ++g_nxcaa_take_why[kTakeVertices];
+      return false;
+    }
+    x[v] = value[0];
+    y[v] = value[1];
+  }
+  // An axis-aligned rectangle: two x values, two y values, every vertex a different corner.
+  const float x0 = *std::min_element(x, x + verts), x1 = *std::max_element(x, x + verts);
+  const float y0 = *std::min_element(y, y + verts), y1 = *std::max_element(y, y + verts);
+  u32 corners = 0;
+  bool rect = x1 > x0 && y1 > y0;
+  for (u32 v = 0; v < verts && rect; ++v) {
+    rect = (x[v] == x0 || x[v] == x1) && (y[v] == y0 || y[v] == y1);
+    const u32 corner = (x[v] == x1 ? 1u : 0u) | (y[v] == y1 ? 2u : 0u);
+    rect &= !(corners & (1u << corner));
+    corners |= 1u << corner;
+  }
+  if (!rect) {
+    ++g_nxcaa_take_why[kTakeNotCovering];
+    return false;
+  }
+  // To host pixels of the target, as the vertex shader and the viewport take them.
+  const float factor = t.scale.Factor();
+  float left, right, top, bottom;
+  if (vp.screen_space) {
+    // pixel = position * screen_scale + screen_offset, in guest pixels of what clip space spans.
+    const float ax = x0 * vp.screen_scale[0] + vp.screen_offset[0], bx = x1 * vp.screen_scale[0] + vp.screen_offset[0];
+    const float ay = y0 * vp.screen_scale[1] + vp.screen_offset[1], by = y1 * vp.screen_scale[1] + vp.screen_offset[1];
+    left = std::min(ax, bx) * factor + vp.viewport.x;
+    right = std::max(ax, bx) * factor + vp.viewport.x;
+    top = std::min(ay, by) * factor + vp.viewport.y;
+    bottom = std::max(ay, by) * factor + vp.viewport.y;
+  } else {
+    const float height = std::fabs(vp.viewport.height);
+    left = vp.viewport.x + (x0 + 1.0f) * 0.5f * vp.viewport.width;
+    right = vp.viewport.x + (x1 + 1.0f) * 0.5f * vp.viewport.width;
+    top = vp.viewport.y + (1.0f - y1) * 0.5f * height;
+    bottom = vp.viewport.y + (1.0f - y0) * 0.5f * height;
+  }
+  // Every pixel centre strictly inside (a centre on an edge is not counted on).
+  const float tw = float(c.scale.Size(c.width)), th = float(c.scale.Size(c.height));
+  constexpr float kInside = 1.0f / 64.0f;
+  if (!(left <= 0.5f - kInside && top <= 0.5f - kInside && right >= tw - 0.5f + kInside &&
+        bottom >= th - 0.5f + kInside)) {
+    ++g_nxcaa_take_why[kTakeNotCovering];
+    static u32 said = 0;
+    if (said < 12) {
+      ++said;
+      RGPU_INFO("[take] VS {:016X}: rectangle {:.3f},{:.3f}-{:.3f},{:.3f} does not cover {}x{}", hash, left, top, right,
+                bottom, u32(tw), u32(th));
+    }
+    return false;
+  }
+  return true;
+}
+
+void NxcaaTakeReportLocked(int mode) {
+  static auto last = std::chrono::steady_clock::now();
+  static uint64_t binds = 0;
+  static int last_mode = -1;
+  if (mode != last_mode) {
+    RGPU_INFO("[take] mode {} -> {}", last_mode, mode);
+    last_mode = mode;
+  }
+  if ((++binds & 63u) != 0u)
+    return;
+  const auto now = std::chrono::steady_clock::now();
+  if (now - last < std::chrono::seconds(10))
+    return;
+  last = now;
+  RGPU_INFO("[take] mode {}: {} handed draws seen; taken {}; kept for: tests or kill {}, shape {}, blend or mask {}, "
+            "viewport {}, vertex shader {}, cull or clip {}, vertex data {}, not covering {}",
+            mode, binds, g_nxcaa_take_why[kTakeTaken], g_nxcaa_take_why[kTakeState], g_nxcaa_take_why[kTakeShape],
+            g_nxcaa_take_why[kTakeBlend], g_nxcaa_take_why[kTakeViewport], g_nxcaa_take_why[kTakeShader],
+            g_nxcaa_take_why[kTakeCullClip], g_nxcaa_take_why[kTakeVertices], g_nxcaa_take_why[kTakeNotCovering]);
+  binds = 0;
+  std::fill(std::begin(g_nxcaa_take_why), std::end(g_nxcaa_take_why), 0);
+}
+
 } // namespace
 
 // banjo-nx (2026-10-27, the user's shadow-caster culling): render/draw.h.
@@ -12373,7 +12565,7 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
     if (HostSurface *color = DepthRestoreSourceLocked(targets.depth))
       RestoreDepthFromColorLocked(targets.depth, color);
   }
-  DmcFullscreenTakeLocked(device, targets, device_ps, call, u32(device.dev().m_ValuesPacket.ColorMask));  // dmc_devil-nx
+  DmcFullscreenTakeLocked(device, targets, vs, device_ps, call, u32(device.dev().m_ValuesPacket.ColorMask));  // dmc_devil-nx
   HandOverBeforeDrawLocked(targets, u32(device.dev().m_ControlPacket.DepthControl),
                            u32(device.dev().m_ValuesPacket.StencilRefMask),
                            u32(device.dev().m_ValuesPacket.ColorMask) & 0xFFFFu);  // dmc_devil-nx: MakeKey's mask
@@ -16018,7 +16210,7 @@ bool DrawStateLocked(const u8 *device_state, const DrawCall &call, const ReplayC
   const u32 texture_mask =
       (vs->entry ? vs->entry->textureFetchMask : 0) | (ps && ps->entry ? ps->entry->textureFetchMask : 0);
   g_fetch_3d_mask = Fetch3DMaskOf(vs, ps);  // kameo-nx (2026-11-03)
-  DmcFullscreenTakeLocked(device, targets, ps, call, u32(device.dev().m_ValuesPacket.ColorMask));  // dmc_devil-nx
+  DmcFullscreenTakeLocked(device, targets, vs, ps, call, u32(device.dev().m_ValuesPacket.ColorMask));  // dmc_devil-nx
   HandOverBeforeDrawLocked(targets, u32(device.dev().m_ControlPacket.DepthControl),
                            u32(device.dev().m_ValuesPacket.StencilRefMask),  // kameo-nx (2026-11-03)
                            u32(device.dev().m_ValuesPacket.ColorMask) & 0xFFFFu);  // dmc_devil-nx: MakeKey's mask

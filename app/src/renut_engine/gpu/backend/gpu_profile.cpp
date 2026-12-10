@@ -383,7 +383,8 @@ void Report(double interval) {
   std::sort(kinds.rbegin(), kinds.rend());
   const double per_frame = 1e6 * double(g_frames);
   std::string lines;
-  const size_t shown = REXCVAR_GET(banjo_renut_diag_gpu_shaders) ? 60 : 24;
+  // nxcaa2014 (2026-12-09): a longer list (was 60 / 24), and below it what the rest adds up to: the small draws.
+  const size_t shown = REXCVAR_GET(banjo_renut_diag_gpu_shaders) ? 220 : 60;
   for (size_t i = 0; i < kinds.size() && i < shown; ++i) {
     const uint32_t k = kinds[i].second;
     const uint64_t draws = k < g_draws.size() ? g_draws[k] : 0;
@@ -396,6 +397,12 @@ void Report(double interval) {
                            z[0] / g_frames, z[1] / g_frames, z[2] / g_frames, z[3] / g_frames, z[4] / g_frames,
                            z[5] / g_frames, z[6] / g_frames, z[7] / g_frames);
     }
+  }
+  if (kinds.size() > shown) {
+    uint64_t rest = 0;
+    for (size_t i = shown; i < kinds.size(); ++i)
+      rest += kinds[i].first;
+    lines += fmt::format("\n  {:7.3f} ms  the other {} kinds", double(rest) / per_frame, kinds.size() - shown);
   }
   RGPU_INFO("GPU profile: {:.3f} ms per frame over {} frames{}", double(total) / per_frame,
             g_frames, lines);

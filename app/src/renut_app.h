@@ -115,6 +115,20 @@ static void NxcaaGpuTestRows(std::vector<blur::GameMenuDialog::Setting>& rows, i
         r.choices.push_back({c.label, c.raw, "0"});
     r.default_choice = 0;
     rows.insert(rows.begin(), std::move(r));
+
+    // nxcaa2014 (2026-12-09): the second row, the A/B of the full-screen take (render/draw.cpp), applied at once.
+    blur::GameMenuDialog::Setting take;
+    take.label = "Skip full-screen copies";
+    take.key = "nxcaa_fullscreen_take";
+    take.help = "Skips a GPU copy that the next pass overwrites. Checked: only when the rectangle's corners cover the "
+                "screen (same picture). Unchecked: faster in more cases, but can leave stale rectangles.";
+    take.restart = false;
+    take.always_in_file = false;
+    take.choices.push_back({"Off", "0", "0"});
+    take.choices.push_back({"Checked (same picture)", "1", "1"});
+    take.choices.push_back({"Unchecked (watch the picture)", "2", "2"});
+    take.default_choice = 0;
+    rows.insert(rows.begin() + 1, std::move(take));
 }
 
 class RenutApp : public rex::ReXApp {
