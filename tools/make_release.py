@@ -148,7 +148,9 @@ def main():
         print(f'shaders: {len(wanted)}: {len(in_image)} in default.xex, {len(wanted) - len(in_image)} in '
               f'{len(records)} records of the game\'s files')
         common = os.path.join(a.port, 'app', 'thirdparty', 'reblue-XenosRecomp', 'XenosRecomp', 'shader_common.h')
-        shutil.copyfile(common, os.path.join(REL, 'shader_common.h'))
+        # LF whatever the checkout wrote: git commits LF, and the manifest names the file's SHA-256
+        with open(common, 'rb') as src, open(os.path.join(REL, 'shader_common.h'), 'wb') as dst:
+            dst.write(src.read().replace(b'\r\n', b'\n'))
 
     # the release files
     files = []

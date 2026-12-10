@@ -1,14 +1,13 @@
 # nxcaa2014: web installer (NCAA Football 14)
 
-Made from renut_nx_ultimate_installer (below). State on 2026-12-03: configured for this game; **not usable yet**, as
-`release/` holds no NRO. The game's files are copied into the zip as they are (no packing or re-encodes yet). The
-shader records come from the port's `tools/ncaa_shader_files.py` (601 shaders, in `qkl_boot.AST` and `qkl_misc.AST`).
+Made from renut_nx_ultimate_installer (below). The game's files are copied into the zip as they are (no packing or
+re-encodes yet). The shader records come from the port's `tools/ncaa_shader_files.py` (601 shaders, in `qkl_boot.AST`
+and `qkl_misc.AST`).
 
-2026-12-10, the port rebased to upstream 662: `py/` and `release/shader_common.h` synced from it (two new pass files),
-and the 41 sampled shaders come out the same in Pyodide as in system Python. Still to do before a release:
-- rebuild `wasm/renut_hlsl` (the translator changed) and `wasm/uam` (the compiler changed), then set `CACHE_TAG` in
-  `lib/variants.js` to the port's `uam110-sw8-bnx7`; **not before**, or the console would take an old cache as current;
-- build the NRO with `-DBANJO_RENUT_RELEASE_SHADERS=ON`, then `tools/make_release.py` and the tests of step 4.
+State on 2026-12-10, with the port rebased to upstream 662: `py/`, `wasm/renut_hlsl`, `wasm/uam` and `CACHE_TAG`
+match it. `test/full_node.mjs` and `test/check_zip.py` pass on a release made with `tools/make_release.py`
+(601 shaders, 2565 variants, none failed). **Not published and not tried on a console or in a real browser.** The
+`release/` files other than `shader_common.h` are made locally and not committed: the NRO is built from the game's code.
 
 ---
 
