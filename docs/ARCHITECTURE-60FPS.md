@@ -5,6 +5,9 @@ still hold: no clock changes, and no lower resolution. Picture-changing options 
 between threads and cores. Everything below is written for the `ultimate` branch, which is the port rebased onto the
 ultimate base at port 662 (`docs/ultimate-sync.md`).
 
+**Corrections (2026-12-10, `docs/EVALUATION-662.md`):** E2's post ping-pong and A5's
+`switch_yield_wake_on_progress` do nothing for this game as they are, and core 2 also holds the ring cleaner.
+
 ## 1. The machine and the frame
 
 The console has four Cortex-A57 cores at 1020 MHz. Cores 0-2 belong to the game. Core 3 is the system core, and this
@@ -90,8 +93,7 @@ Its samples: 60 % guest code at 0x8244-0x824B (the engine's own per-draw layer a
   - Mechanism: `sub_82A21FC0` evaluates a predicate through `ctr`, then sleeps (`sub_82B6DE70`) and spins
     (`db16cyc` -> `MaybeYield`). After 16 quick yields within 20 µs it sleeps 100 µs, so every wake can come up to
     100 µs late, several times a frame.
-  - First, the keys that exist: `switch_yield_wake_on_progress = true` (wake the pollers on guest progress),
-    `switch_yield_backoff_exempt` for `#201` and `#282`, and a smaller `switch_yield_backoff_us`.
+  - First, the keys that exist: `switch_yield_backoff_exempt` for `#201` and `#282`, and a smaller `switch_yield_backoff_us`.
   - Then the real fix: log the `ctr` targets once (M4), and replace the poll with a host wait keyed on what the
     predicate reads. A GPU fence would be signalled where Renut writes the fence word; a guest flag would get a futex
     on its address.
@@ -186,7 +188,7 @@ Without E1, which changes the picture, the heavy frames do not reach 60 at these
 |---|---|---|---|
 | M1 | Is the simulation tick per frame or per second? | frame cap 30 / Off from the game menu in one play | current NRO |
 | M2 | Does placement remove the preemption? | `switch_thread_cores` / `switch_thread_priorities` / `banjo_system_core_xma` in the toml, ABBA | current NRO |
-| M3 | Polling latency | `switch_yield_wake_on_progress` and `switch_yield_backoff_exempt`, ABBA | current NRO |
+| M3 | Polling latency | `switch_yield_backoff_exempt` and `switch_yield_backoff_us`, ABBA | current NRO |
 | M4 | What `sub_82A21FC0` waits on | one log line of the `ctr` targets (a mid-asm hook) | build |
 | M5 | Top guest functions of `#282`, `#201`, `#FE8` | a console profile with the ELF; map `pc image+0x...` to `sub_` names (`tools/generated_code_census.py`) | rebased NRO + ELF |
 | M6 | Each heavy shader's GPU cost | diag targets 400-413 held from the game menu in a heavy view, plus `renut_gpu_profile` | current NRO |
