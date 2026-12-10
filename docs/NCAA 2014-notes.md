@@ -1028,3 +1028,7 @@ Gameplay is GPU-bound: frame 24-27 ms, GPU 20-23 ms, render thread 10-12 ms (1,4
 - Depth resolves "drawn after all": not done. The draws that force them are tests-and-writes of depth during the scene,
   which do not overwrite the whole target, so this take cannot apply. At most about 0.4 ms.
 - Shader cache: the console's 1856 cache already holds every predicted variant plus 41 more (7,056 total, version 1).
+
+## Correction: not only GPU-bound (2026-12-09)
+
+See HANDOFF-60FPS.md section 2.2. The statement "gameplay is GPU-bound" above holds only for the heavier windows.
