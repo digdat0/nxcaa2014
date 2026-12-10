@@ -8,7 +8,8 @@
   ],
   "min_pack_size": 4096,
   "skip": [
-    "\\$SystemUpdate/.*"
+    "\\$SystemUpdate/.*",
+    "achievements/.*"
   ],
   "needs": [
     "qkl_boot\\.AST",
