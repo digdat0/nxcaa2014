@@ -48,10 +48,12 @@ What the table shows:
 | 0-2 | Job workers `#C04`, `#C68`, `#D97` | 0x3C (below the main threads) | `switch_thread_priorities` |
 | 3 | Audio `#FE8`, XMA decoder, command stage, warm helper, pipeline compiles | as now | `...XT@82FFA450#FE8=0x8`, `banjo_system_core_xma = true` |
 
-Both keys are already in the tree (`sdk/src/core/threading_switch.cpp:92-101`) and are read when a thread takes its
-name. The `#xxx` suffixes are stable across runs; the 1856, 1928 and 2109 logs show the same names. Workers drop to
-0x3C so that they fill idle time on cores 0-2 without preempting the two threads that set the frame. Audio moves
-37 % + 10 % of a core onto core 3, which has 55 % free.
+**Correction (2026-12-10): the settings cannot do this placement.** The `#xxx` suffixes are not stable: they are the
+first digits of a host address, cut off by the Switch's 15-character thread names, and the 1856, 1928 and 2109 logs
+all show different ones. The simulation, render submission, audio and job threads all start at `82FFA450`, so
+`switch_thread_cores` / `switch_thread_priorities` can only move them together. Placing them one by one needs a build
+that names each thread by its role (for example by what its start context points to). Only `banjo_system_core_xma`
+works from the toml today.
 
 Why this is a rule change: until now the port followed "remove work, do not move it". Moving work is now allowed, so
 placement comes first. It costs nothing and makes every later measurement cleaner, because the main threads stop
@@ -187,14 +189,14 @@ Without E1, which changes the picture, the heavy frames do not reach 60 at these
 | # | Question | How (cheapest) | Needs |
 |---|---|---|---|
 | M1 | Is the simulation tick per frame or per second? | frame cap 30 / Off from the game menu in one play | current NRO |
-| M2 | Does placement remove the preemption? | `switch_thread_cores` / `switch_thread_priorities` / `banjo_system_core_xma` in the toml, ABBA | current NRO |
-| M3 | Polling latency | `switch_yield_backoff_exempt` and `switch_yield_backoff_us`, ABBA | current NRO |
+| M2 | Does placement remove the preemption? | `banjo_system_core_xma` from the toml now; the other threads after they are named by role | build |
+| M3 | Polling latency | `switch_yield_backoff_us`, ABBA | current NRO |
 | M4 | What `sub_82A21FC0` waits on | one log line of the `ctr` targets (a mid-asm hook) | build |
 | M5 | Top guest functions of `#282`, `#201`, `#FE8` | a console profile with the ELF; map `pc image+0x...` to `sub_` names (`tools/generated_code_census.py`) | rebased NRO + ELF |
 | M6 | Each heavy shader's GPU cost | diag targets 400-413 held from the game menu in a heavy view, plus `renut_gpu_profile` | current NRO |
 | M7 | E1's cost and picture | `renut_format_7e3_rg11b10` on/off, ABBA, plus captures | rebased NRO |
 
-M1, M2, M3 and M6 need no build. They can run on the 2109 NRO with toml changes only, and they decide stage 2
+M1, M3, M6 and the XMA part of M2 need no build. They can run on the 2109 NRO with toml changes only, and they decide stage 2
 before the rebased build is ready.
 
 ## 6. Order of work
@@ -207,7 +209,7 @@ before the rebased build is ready.
    - an instrumented build, then the owner's PGO console session, then PGO + LTO.
 
    Target: the same picture as 2109, the render thread at 10 µs a draw or less, 38-44 fps.
-2. **Placement (toml only).** M1, M2, M3 on the current NRO, then on the rebased one. Target: no preemption of
+2. **Placement (needs the role names; only XMA is toml only).** M1, M2, M3 on the current NRO, then on the rebased one. Target: no preemption of
    `#201` / `#282` in the profile, +3-6 fps.
 3. **Waits.** M4, then the event wait (A5). Target: polling under 2 % on both main threads.
 4. **CPU work.** M5, then A1 / B2 / D2 natives in order of samples, each with a guard and an A/B. Target: `#282` at
