@@ -967,6 +967,13 @@ if(REXGLUE_PLATFORM_SWITCH)
         set(_banjo_pgo "-fprofile-use=${_banjo_pgo_dir}" "-fprofile-prefix-path=${_banjo_pgo_prefix}"
                        -fprofile-correction -fno-profile-values -fprofile-partial-training -Wno-missing-profile
                        -Wno-coverage-mismatch)
+        # nxcaa2014 (2026-12-10): BANJO_PGO_REPORT names each function whose record the compiler rejects (warnings only,
+        # the same code). How much of an older profile still fits; its .gcno files feed tools/pgo_regroup.py --statics.
+        option(BANJO_PGO_REPORT "Warn about functions whose PGO record does not match (Switch)" OFF)
+        if(BANJO_PGO_REPORT)
+            list(APPEND _banjo_pgo -Wcoverage-mismatch -Wno-error=coverage-mismatch -Wmissing-profile
+                                    -ftest-coverage)
+        endif()
         set(_banjo_inline_options "")
         if(BANJO_SWITCH_INLINE_AUTO)
             list(APPEND _banjo_inline_options --param=max-inline-insns-auto=${BANJO_SWITCH_INLINE_AUTO})

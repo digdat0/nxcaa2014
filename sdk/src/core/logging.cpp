@@ -224,6 +224,10 @@ class WriterFileSink final : public spdlog::sinks::base_sink<std::mutex> {
       if (io_mutex_.try_lock()) {
         std::lock_guard io(io_mutex_, std::adopt_lock);
         WriteBatch();
+#if REX_PLATFORM_SWITCH
+        if (file_)
+          fsync(fileno(file_));  // nxcaa2014: on the card before an abort ends the process
+#endif
         return;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(1));

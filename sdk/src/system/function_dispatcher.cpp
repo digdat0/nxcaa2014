@@ -54,8 +54,12 @@ static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* base) {
                  ctx.last_indirect_target, uint32_t(ctx.lr), ctx.ctr.u32, ctx.r1.u32, ctx.r3.u32, ctx.r4.u32,
                  ctx.r5.u32, ctx.r9.u32, ctx.r10.u32, ctx.r11.u32, ctx.r12.u32, ctx.r30.u32, ctx.r31.u32);
   }
-  REX_FATAL("Call to invalid or unregistered function at guest address 0x{:08X}",
-            ctx.last_indirect_target);
+  // nxcaa2014 (2026-12-10): not REX_FATAL, whose flush() only wakes the log writer thread, so abort() lost both lines
+  // (console, test 1: rex_crash.log stayed empty too). FlushLogging writes them from this thread before the stop.
+  REXLOG_CRITICAL("[FATAL] Call to invalid or unregistered function at guest address 0x{:08X}",
+                  ctx.last_indirect_target);
+  rex::FlushLogging();
+  std::abort();
 }
 
 PPCFunc* ResolveIndirectFunction(uint32_t guest_address) {
