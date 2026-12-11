@@ -24624,11 +24624,20 @@ void CompleteLevelReadbacksLocked(uint32_t slot) {
         continue;
       const u32 texel_bytes = LevelReadbackTexelBytes(r.format);
       u32 first = 0, outside = 0;
+      // ncaa (2026-12-11): the readback buffer is uncached for the CPU, and NCAA reads an 80x45 level back a few times
+      // a frame: a 4-byte load a texel was 8.9 % of the render thread. Each row in one bulk copy, then read from cache.
+      static u8 row[kLevelReadbackSide * 8];
+      u32 row_y = ~0u;
       for (u32 y = 0; y < r.height; ++y) {
         const u32 hy = std::min(r.host_height - 1, (2 * y + 1) * r.host_height / (2 * r.height));
+        if (hy != row_y) {
+          std::memcpy(row, data + r.offset + size_t(hy) * kLevelReadbackSide * texel_bytes,
+                      size_t(r.host_width) * texel_bytes);
+          row_y = hy;
+        }
         for (u32 x = 0; x < r.width; ++x) {
           const u32 hx = std::min(r.host_width - 1, (2 * x + 1) * r.host_width / (2 * r.width));
-          const u8 *t = data + r.offset + (hy * kLevelReadbackSide + hx) * texel_bytes;
+          const u8 *t = row + hx * texel_bytes;
           u8 c[4];
           if (texel_bytes == 8) {
             for (u32 i = 0; i < 4; ++i)
