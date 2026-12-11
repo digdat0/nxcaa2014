@@ -46,6 +46,12 @@ REXCVAR_DEFINE_INT32(audio_xma_kicker_priority, 0x3A, "Audio",
                      "of after their time slice; a thread already above it stays). Sound only. 0 = off")
     .range(0, 0x3B)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// ncaa (2026-12-11): that mixer is 37 % of a core, on cores that were full (CPU 314 % of 400 %) with core 3 42 % idle.
+REXCVAR_DEFINE_BOOL(audio_xma_kicker_system_core, true, "Audio",
+                    "Switch, four cores: the thread audio_xma_kicker_priority names prefers the system core (3) and may "
+                    "run on core 2 when that one is busy. false: cores 0-2, as before. If sound breaks up, set false")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+extern "C" void RexSwitchLockCurrentGuestThreadLayout(void);
 #endif
 
 namespace rex::kernel::xboxkrnl {
@@ -540,6 +546,15 @@ void RaiseXmaKickerPriority() {
   if (priority > 0 && RexSwitchRaiseCurrentThreadPriority(priority)) {
     REXKRNL_INFO("[audio] XMA mixer thread (handle {:08X}) at priority 0x{:X} (audio_xma_kicker_priority)",
                  XThread::GetCurrentThreadHandle(), priority);
+  }
+  const int sys = RexSwitchSystemCore();
+  if (sys >= 0 && REXCVAR_GET(audio_xma_kicker_system_core)) {
+    const unsigned mask = (1u << sys) | (1u << 2);
+    RexSwitchLockCurrentGuestThreadLayout();  // a later guest core layout leaves this thread where it is
+    if (RexSwitchSetCurrentThreadCoresWithSystem(sys, mask)) {
+      REXKRNL_INFO("[audio] XMA mixer thread on cores mask 0x{:X}, preferring {} (audio_xma_kicker_system_core)", mask,
+                   sys);
+    }
   }
 }
 

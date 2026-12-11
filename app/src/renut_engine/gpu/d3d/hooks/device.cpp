@@ -69,6 +69,13 @@ uint64_t NcaaEngineConstantGroups(uint32_t stage);  // ncaa: hooks/state.cpp
 
 // banjo-nx (2026-10-20, from sa2-nx): the SDK's Switch core layout (sdk/src/system/xthread.cpp).
 extern "C" uint32_t RexSetGuestThreadCoreLayout(int main_core, uint32_t others_mask, int others_preferred);
+// ncaa (2026-12-11): for ncaa_swap_thread_off_render_core.
+extern "C" void RexSwitchLockCurrentGuestThreadLayout(void);
+extern "C" bool RexSwitchSetCurrentThreadCoresWithSystem(int preferred, unsigned mask);
+REXCVAR_DEFINE_BOOL(ncaa_swap_thread_off_render_core, true, "NCAA",
+                    "Switch: the guest thread that calls Swap runs on cores 0 and 2 (preferring 2), off the render "
+                    "thread's core 1. Timing only; false: cores 0-2, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 void renutFrameLimit();  // katamari_keys.cpp: the player's frame_cap
 void renutSetPresentationInterval(uint32_t interval);  // katamari_keys.cpp (pgr3-nx): frame_cap "Game"
 extern std::atomic<uint64_t> g_banjo_game_frames;  // katamari_keys.cpp: game frames swapped (D3DDevice_Swap_hook)
@@ -1065,6 +1072,19 @@ void D3DDevice_RunCommandBuffer_hook(u32 device_va, u32 command_buffer,
 // goes on with the next one, waiting only when it is more than
 // render_thread::kMaxFramesAhead ahead.
 void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
+  // ncaa (2026-12-11): the thread that swaps is the frame's busiest guest thread (24 ms a frame), and the render thread
+  // is pinned to core 1 above it. Kept to cores 0 and 2, it is not queued behind the render thread.
+#if REX_PLATFORM_SWITCH
+  static thread_local bool placed = false;
+  if (!placed) {
+    placed = true;
+    if (REXCVAR_GET(ncaa_swap_thread_off_render_core)) {
+      RexSwitchLockCurrentGuestThreadLayout();
+      const bool ok = RexSwitchSetCurrentThreadCoresWithSystem(2, 0x5u);
+      RGPU_INFO("[ncaa] the swapping thread on cores 0 and 2: {} (ncaa_swap_thread_off_render_core)", ok);
+    }
+  }
+#endif
   // banjo-nx (2026-10-20, from sa2-nx, banjo_renut_core_layout, the Switch): once, the guest main thread alone on core 0,
   // the other guest threads on cores 1-2 (preferring 2: the render thread is pinned to core 1 at a higher priority).
   // Before, every guest thread could run on any core, time-sliced at their priority (0x3B).
