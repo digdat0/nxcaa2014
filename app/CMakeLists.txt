@@ -877,10 +877,14 @@ if(REXGLUE_PLATFORM_SWITCH)
     # guest access (sub_82FF6A00's card table, in the logs of 12-11 19:03 to 19:17: x16 = __libnx_exception_entry, the
     # store at image+0x79363bc faulting) then wrote through that. Whether the code holds one depends on the layout of the
     # build, so it came up with a new link. With the registers reserved no code can depend on them across an access.
-    option(BANJO_SWITCH_FIXED_IP "Reserve x16 and x17 from the compiler (Switch): a resumed fault does not keep x16" ON)
+    option(BANJO_SWITCH_FIXED_IP "Reserve x16 from the compiler in the game code (Switch): a resumed fault does not keep x16" ON)
+    # Only the game code (the recompiled functions and the localized copies): with -mtp=soft any file that reads a
+    # thread-local value calls a helper that clobbers x16 and x17, and the compiler stops with an internal error there
+    # (zstd's pool.c, 12-11). The game code reads none.
     if(BANJO_SWITCH_FIXED_IP)
-        string(APPEND CMAKE_C_FLAGS " -ffixed-x16 -ffixed-x17")
-        string(APPEND CMAKE_CXX_FLAGS " -ffixed-x16 -ffixed-x17")
+        file(GLOB _banjo_fixed_ip_srcs "${CMAKE_CURRENT_SOURCE_DIR}/generated/renut_recomp.*.cpp"
+             "${CMAKE_CURRENT_SOURCE_DIR}/src/cpu/banjo_hot_shard_*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/src/cpu/banjo_hot_guest.cpp")
+        set_property(SOURCE ${_banjo_fixed_ip_srcs} APPEND PROPERTY COMPILE_OPTIONS -ffixed-x16 -fno-optimize-sibling-calls)
     endif()
     option(BANJO_SWITCH_LTO "Link-time optimisation of the game code, the app and Renut's renderer (Switch)" OFF)
     set(BANJO_SWITCH_LTO_JOBS "4" CACHE STRING "Parallel LTRANS jobs of the Switch LTO link")
@@ -929,6 +933,9 @@ if(REXGLUE_PLATFORM_SWITCH)
         set(_banjo_lto_compile -flto -fno-fat-lto-objects)
         set(_banjo_lto_link -flto=${BANJO_SWITCH_LTO_JOBS} -flto-partition=balanced -ffp-contract=off
                             -fno-strict-aliasing)
+        if(BANJO_SWITCH_FIXED_IP)  # code generation at the LTO link: the flags of the sources alone would not reach it
+            list(APPEND _banjo_lto_link -ffixed-x16 -fno-optimize-sibling-calls)
+        endif()
         if(BANJO_SWITCH_IPA_PTA)
             list(APPEND _banjo_lto_compile -fipa-pta)
             list(APPEND _banjo_lto_link -fipa-pta)
