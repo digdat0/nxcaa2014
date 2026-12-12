@@ -871,6 +871,17 @@ endif()
 #     writes (generate) and reads (use) the one of its form; a use build stops at the configure while that folder has
 #     no .gcda file.
 if(REXGLUE_PLATFORM_SWITCH)
+    # nxcaa2014 (2026-12-11): the compiler must not keep a value in x16 or x17 (IP0, IP1). Every handled fault (a watched
+    # guest page: a read or a write) goes through __libnx_exception_entry, which is entered with x16 = the entry's own
+    # address, and the resume returns to the code without the true x16. Game code that held a table base in x16 across a
+    # guest access (sub_82FF6A00's card table, in the logs of 12-11 19:03 to 19:17: x16 = __libnx_exception_entry, the
+    # store at image+0x79363bc faulting) then wrote through that. Whether the code holds one depends on the layout of the
+    # build, so it came up with a new link. With the registers reserved no code can depend on them across an access.
+    option(BANJO_SWITCH_FIXED_IP "Reserve x16 and x17 from the compiler (Switch): a resumed fault does not keep x16" ON)
+    if(BANJO_SWITCH_FIXED_IP)
+        string(APPEND CMAKE_C_FLAGS " -ffixed-x16 -ffixed-x17")
+        string(APPEND CMAKE_CXX_FLAGS " -ffixed-x16 -ffixed-x17")
+    endif()
     option(BANJO_SWITCH_LTO "Link-time optimisation of the game code, the app and Renut's renderer (Switch)" OFF)
     set(BANJO_SWITCH_LTO_JOBS "4" CACHE STRING "Parallel LTRANS jobs of the Switch LTO link")
     option(BANJO_SWITCH_IPA_PTA "-fipa-pta at the Switch LTO link (sa2-nx and UnleashedRecomp-NX use it)" OFF)
