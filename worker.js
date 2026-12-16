@@ -119,7 +119,8 @@ self.onmessage = async ({ data }) => {
       loadXma: async () => (await import('./wasm/xma.mjs')).default(quiet()),
     };
     const report = await buildPackage({
-      game, manifest, files: gameFiles(data.entries), dlc: gameFiles(data.dlc || []), update: gameFiles(data.update || []),
+      game, manifest, nroBytes: data.nro ? new Uint8Array(await data.nro.arrayBuffer()) : null,
+      files: gameFiles(data.entries), dlc: gameFiles(data.dlc || []), update: gameFiles(data.update || []),
       fetchRelease, tools, sink,
       compile: data.compile !== false,
       options: data.options || {},

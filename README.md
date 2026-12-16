@@ -1,13 +1,12 @@
 # nxcaa2014: web installer (NCAA Football 14)
 
-Made from renut_nx_ultimate_installer (below). The game's files are copied into the zip as they are (no packing or
-re-encodes yet). The shader records come from the port's `tools/ncaa_shader_files.py` (601 shaders, in `qkl_boot.AST`
-and `qkl_misc.AST`).
+Makes the Switch SD card zip in your browser. It asks for two files: your NCAA Football 14 `.iso` (or extracted folder) and `nxcaa2014.nro` from the port's release. Nothing is uploaded, and this branch holds no NRO and no game files.
 
-State on 2026-12-10, with the port rebased to upstream 662: `py/`, `wasm/renut_hlsl`, `wasm/uam` and `CACHE_TAG`
-match it. `test/full_node.mjs` and `test/check_zip.py` pass on a release made with `tools/make_release.py`
-(601 shaders, 2565 variants, none failed). **Not published and not tried on a console or in a real browser.** The
-`release/` files other than `shader_common.h` are made locally and not committed: the NRO is built from the game's code.
+Run it locally with `python serve.py 8193 .` and open http://127.0.0.1:8193/, or host this branch as a static site.
+
+Tested 16 Dec 2026 in Chrome with the NTSC-U disc image and the 12 Dec build (about 4 minutes). The zip it made has not been tried on a console.
+
+The rest of this file is the upstream installer's own documentation.
 
 ---
 

@@ -116,7 +116,7 @@ else if (updateAt) {
   console.log(`${stamp()} ${pkg.name}: ${update.length} files`);
 }
 const report = await buildPackage({
-  game, manifest, files, dlc: dlcDir ? folderFiles(dlcDir) : [], update, fetchRelease, tools, sink, compile: !flag('no-compile'),
+  game, manifest, nroBytes: opt('nro', '') ? new Uint8Array(fs.readFileSync(opt('nro', ''))) : null, files, dlc: dlcDir ? folderFiles(dlcDir) : [], update, fetchRelease, tools, sink, compile: !flag('no-compile'),
   options: { movies: !flag('no-movies'), audio: !flag('no-audio') },
   events: {
     log: (t) => console.log(`${stamp()} ${t}`),

@@ -3468,6 +3468,45 @@ def pass_nofxaa(text, name=None):
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# pass: blurmerge — NCAA 14 (2026-12-11, banjo_deko3d_blur_merge): the game's 16-tap directional blur (pixel shader
+# EF462022CBC45650, one 1280x720 pass, 2.9 ms on the console) with 8 taps under constant 1500 (0: as before).
+# The loop runs 4 times with 4 taps on texture b1 at offsets 4i+3, 4i+2, 4i+1, 4i+0 along one step vector, the four texels
+# added to four accumulators and the sum scaled by 1/16. With 1500 = 1 and the plain fetch (constant 926 bit 0, the draw's
+# fetch constant has no sign, gamma or exponent code) the taps at offsets 3 and 2 become one bilinear tap halfway between
+# them (weight 2, on the offset-2 tap's accumulator), the taps at 1 and 0 likewise (on the offset-0 tap's): half the
+# fetches, the same weights, and a bilinear texel's blend in place of the two taps' average.
+
+BLURMERGE_PS = {'EF462022CBC45650'}
+BLURMERGE_DECL = ('#ifndef SPIRV_CROSS_CONSTANT_ID_1500\n#define SPIRV_CROSS_CONSTANT_ID_1500 0u\n#endif\n'
+                  'const bool g_blurMerge = (SPIRV_CROSS_CONSTANT_ID_1500 != 0u) && ((g_sasrtPlainFetch & 1u) != 0u);\n')
+BLURMERGE_TEX_RE = re.compile(r'^(\s+)vec4 (_\d+) = texture\(dk_tex_b1, (_\d+\.\w\w)\);$', re.M)
+
+
+def pass_blurmerge(text, name=None):
+    if not name or name.upper() not in BLURMERGE_PS or 'g_blurMerge' in text or 'g_sasrtPlainFetch' not in text:
+        return text
+    taps = BLURMERGE_TEX_RE.findall(text)
+    if len(taps) != 4:
+        return text
+    (ind0, r0, c0), (ind1, r1, c1), (ind2, r2, c2), (ind3, r3, c3) = taps
+    # in source order the taps are offsets 3, 2, 1, 0
+    new = [
+        (r0, c0, f'{ind0}vec4 {r0} = g_blurMerge ? vec4(0.0) : texture(dk_tex_b1, {c0});'),
+        (r1, c1, f'{ind1}vec4 {r1} = g_blurMerge ? (texture(dk_tex_b1, (({c0}) + ({c1})) * 0.5) * 2.0) : texture(dk_tex_b1, {c1});'),
+        (r2, c2, f'{ind2}vec4 {r2} = g_blurMerge ? vec4(0.0) : texture(dk_tex_b1, {c2});'),
+        (r3, c3, f'{ind3}vec4 {r3} = g_blurMerge ? (texture(dk_tex_b1, (({c2}) + ({c3})) * 0.5) * 2.0) : texture(dk_tex_b1, {c3});'),
+    ]
+    for r, c, line in new:
+        old = f'vec4 {r} = texture(dk_tex_b1, {c});'
+        at = text.find(old)
+        if at < 0:
+            return text
+        ls = text.rfind('\n', 0, at) + 1
+        text = text[:ls] + line + text[at + len(old):]
+    return insert_before_main(text, BLURMERGE_DECL)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # pass: clipspec — sasrt-nx (2026-11-08, sasrt_gpu_clip_spec; the second GPU round): the vertex shader's user clip
 # distance under constant 929 (1 by default: written, as before)
 
@@ -5150,6 +5189,7 @@ PASSES = [
     ('facesign', pass_facesign),  # sasrt-nx (2026-11-08): the GPU round, constant 928
     ('clipspec', pass_clipspec),  # sasrt-nx (2026-11-08): the second GPU round, constant 929
     ('nofxaa', pass_nofxaa),  # sasrt-nx (2026-11-08): sasrt_smaa_replaces_fxaa, constant 930
+    ('blurmerge', pass_blurmerge),  # NCAA 14 (2026-12-11): banjo_deko3d_blur_merge, constant 1500 (after plainfetch)
     ('vsepi', pass_vsepi),  # sasrt-nx (2026-11-08): the third GPU round, constant 932
     ('stack3d', pass_stack3d),  # sasrt-nx (2026-11-08): the third GPU round, constants 934-936
     ('fetchendian', pass_fetchendian),  # sasrt-nx (2026-11-08): the third GPU round, constants 937-939
@@ -5186,6 +5226,7 @@ if _GLSL_OFF:
 # fetches through constant 975, render/draw.cpp SasrtPlainFetchMask's vs_entry).
 STAGE_OF = {'earlykill': 'frag', 'noearly': 'frag', 'facesign': 'frag', 'clipspec': 'vert', 'nofxaa': 'frag',
             'vsepi': 'vert', 'expwin': 'vert', 'expparts': 'vert', 'stack3d': 'frag', 'fetchendian': 'vert', 'expfmt': 'vert', 'skinonce': 'vert', 'bonesel': 'vert', 'aw4': 'vert', 'lightbranch': 'frag', 'nullps': 'frag', 'gpr32': 'frag', 'earlyz': 'frag', 'txq': 'frag', 'alpha': 'frag', 'alphamask': 'frag', 'earlyhoist': 'frag', 'tess': 'vert', 'vsout': 'vert', 'vszero': 'vert', 'pszero': 'frag', 'fixed16bias': 'frag'}
+STAGE_OF['blurmerge'] = 'frag'  # NCAA 14 (2026-12-11)
 STAGE_OF['invariant'] = 'vert'  # dishonored-nx (port 100)
 STAGE_OF['clamp7e3'] = 'frag'  # dishonored-nx (port 106)
 STAGE_OF['twinsel'] = 'frag'  # banjo-nx (2026-11-23)
@@ -5237,7 +5278,7 @@ def optimise(text, passes=DEFAULT, stage=None, name=None):
                 text = fn(text, stage)
             else:
                 text = fn(text, name) if fn in (pass_gpr32, pass_lightbranch, pass_nullps, pass_skinonce, pass_nofxaa,
-                                                pass_noearly, pass_twinsel) else fn(text)
+                                                pass_noearly, pass_twinsel, pass_blurmerge) else fn(text)
     return text
 
 

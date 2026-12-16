@@ -23,6 +23,7 @@ const manifest = fetch('./release/manifest.json', { cache: 'no-cache' }).then((r
 const game = fetch('./game.json', { cache: 'no-cache' }).then((r) => r.json());
 let entries = null;
 let dlc = [];  // [{ path (under dlc/), size, file }]
+let nroFile = null;  // nxcaa2014: the player's NRO; the page hosts none
 let update = null;  // blur-nx (2026-11-18): the title update when game.json names one: [{ path (in the update), size, file }]
 let busy = false;
 let downloadFrame = null;
@@ -76,7 +77,7 @@ let needsUpdate = false;
 game.then((g) => { needsUpdate = !!g.update; updateCreate(); });
 
 function updateCreate() {
-  create.disabled = busy || !entries || (needsUpdate && !update);
+  create.disabled = busy || !entries || !nroFile || (needsUpdate && !update);
 }
 
 // list: [{ path (in the game), size, file, offset (in a disc image) }]
@@ -180,6 +181,34 @@ async function chooseUpdate(list, what) {
   update = list;
   updateCreate();
 }
+
+// nxcaa2014: the NRO. Any NRO is taken (a newer build of the port works with the same page while its shader format is the
+// same); the page says whether it is the build this release was tested with.
+$('nro').addEventListener('change', async (event) => {
+  const [file] = event.target.files;
+  event.target.value = '';
+  if (!file) return;
+  nroFile = null;
+  updateCreate();
+  const box = $('nro-detected');
+  $('nro-chosen').textContent = `${file.name}: ${formatSize(file.size)}`;
+  try {
+    const magic = String.fromCharCode(...new Uint8Array(await file.slice(0x10, 0x14).arrayBuffer()));
+    if (magic !== 'NRO0') {
+      show('bad', `${file.name} is not a Switch .nro file. If you downloaded a .zip, unzip it first.`, box);
+      return;
+    }
+    show('', 'Checking the NRO...', box);
+    const hash = await sha256(file);
+    const known = (await manifest).builds.some((b) => b.nro_sha256 === hash);
+    show('good', known ? 'This is the build this page was made for.'
+         : 'This is a Switch NRO, but not the build this page was made for. It will be used; if the game does not start, get the matching build.', box);
+    nroFile = file;
+    updateCreate();
+  } catch (error) {
+    show('bad', `${file.name}: ${error.message}`, box);
+  }
+});
 
 updateInput.addEventListener('change', async (event) => {
   const [file] = event.target.files;
@@ -285,7 +314,7 @@ const helper = downloadHelper();
 helper.catch(() => {});
 
 create.addEventListener('click', async () => {
-  if (!entries || busy || (needsUpdate && !update)) return;
+  if (!entries || !nroFile || busy || (needsUpdate && !update)) return;
   let controller;
   try {
     controller = await helper;
@@ -342,6 +371,6 @@ create.addEventListener('click', async () => {
   // 2026-11-23: the re-encodes the page offers (game.json "movies", "audio"; vivapinata-nx-installer's, the user there:
   // "Make sure you give option for user not to rencode as well")
   const options = { movies: !!$('movies')?.checked, audio: !!$('audio')?.checked };
-  worker.postMessage({ entries, dlc, update: update || [], compile: compileBox.checked, options, port: channel.port1 },
+  worker.postMessage({ nro: nroFile, entries, dlc, update: update || [], compile: compileBox.checked, options, port: channel.port1 },
                      [channel.port1]);
 });
