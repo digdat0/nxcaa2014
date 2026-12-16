@@ -4939,9 +4939,9 @@ REXCVAR_DEFINE_BOOL(dmc_renut_handover_fullscreen_take, false, "Banjo/Renut",
 // nxcaa2014 (2026-12-09): the same take with the corners checked (NxcaaRectCoversLocked, below the declarations it
 // reads): the copy is skipped only when the draw's vertex shader is one that passes its position through and the
 // rectangle's own corners cover the target. Live (the game menu's "Skip full-screen copies" row).
-REXCVAR_DEFINE_INT32(nxcaa_fullscreen_take, 0, "Banjo/Renut",
+REXCVAR_DEFINE_INT32(nxcaa_fullscreen_take, 1, "Banjo/Renut",
                      "nxcaa2014: skip a resolve copy that the next draw overwrites whole. 0: off (the copy is drawn). "
-                     "1: only when the rectangle's corners are known to cover the target. 2: as "
+                     "1: only when the draw's corners (rectangle, quad or triangles) are known to cover the target. 2: as "
                      "dmc_renut_handover_fullscreen_take, corners unchecked. Applies at once")
     .range(0, 2);
 bool NxcaaRectCoversLocked(const GuestDevice &device, const DrawCall &call, const ShaderRecord &vs,
@@ -4978,9 +4978,19 @@ void DmcFullscreenTakeLocked(const GuestDevice &device, const Targets &t, const 
     ++g_nxcaa_take_why[kTakeState];
     return;
   }
-  if ((call.primitive != kRectangleList && call.primitive != kQuadList) || call.indexed || call.count == 0 ||
-      call.count > 4) {
+  // nxcaa2014 (2026-12-12): the post passes are not all rectangle lists; mode 1 also checks triangles' corners.
+  const bool rect_or_quad = call.primitive == kRectangleList || call.primitive == kQuadList;
+  const bool triangles = mode == 1 && (call.primitive == kTriangleList || call.primitive == kTriangleStrip);
+  if ((!rect_or_quad && !triangles) || call.indexed || call.count == 0 || call.count > (triangles ? 6u : 4u)) {
     ++g_nxcaa_take_why[kTakeShape];
+    static u32 said[24];
+    static u32 said_count = 0;
+    const u32 shape = (u32(call.primitive) << 24) | (call.indexed ? 1u << 23 : 0u) | std::min<u32>(call.count, 0xFFFFu);
+    if (said_count < 24 && std::find(said, said + said_count, shape) == said + said_count) {
+      said[said_count++] = shape;
+      RGPU_INFO("[take] shape kept: primitive {}, {} vertices{}, PS {:016X}", u32(call.primitive), call.count,
+                call.indexed ? ", indexed" : "", ps->entry->hash);
+    }
     return;
   }
   const ViewportState vp = ComputeViewport(device, t);
@@ -15241,8 +15251,11 @@ bool NxcaaRectCoversLocked(const GuestDevice &device, const DrawCall &call, cons
         break;
       }
   const u32 verts = call.count;
-  if (!position || u32(position->Stream) >= kMaxVertexStreams ||
-      !((call.primitive == kRectangleList && verts == 3) || (call.primitive == kQuadList && verts == 4))) {
+  const bool shape_known = (call.primitive == kRectangleList && verts == 3) ||
+                           (call.primitive == kQuadList && verts == 4) ||
+                           (call.primitive == kTriangleList && (verts == 3 || verts == 6)) ||
+                           (call.primitive == kTriangleStrip && (verts == 3 || verts == 4));
+  if (!position || u32(position->Stream) >= kMaxVertexStreams || !shape_known) {
     ++g_nxcaa_take_why[kTakeVertices];
     return false;
   }
@@ -15256,7 +15269,7 @@ bool NxcaaRectCoversLocked(const GuestDevice &device, const DrawCall &call, cons
     ++g_nxcaa_take_why[kTakeVertices];
     return false;
   }
-  float x[4], y[4];
+  float x[6], y[6];
   for (u32 v = 0; v < verts; ++v) {
     const u8 *at = src.data + size_t(call.start_vertex + v) * src.stride + offset;
     float value[4] = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -15276,50 +15289,74 @@ bool NxcaaRectCoversLocked(const GuestDevice &device, const DrawCall &call, cons
     x[v] = value[0];
     y[v] = value[1];
   }
-  // An axis-aligned rectangle: two x values, two y values, every vertex a different corner.
-  const float x0 = *std::min_element(x, x + verts), x1 = *std::max_element(x, x + verts);
-  const float y0 = *std::min_element(y, y + verts), y1 = *std::max_element(y, y + verts);
-  u32 corners = 0;
-  bool rect = x1 > x0 && y1 > y0;
-  for (u32 v = 0; v < verts && rect; ++v) {
-    rect = (x[v] == x0 || x[v] == x1) && (y[v] == y0 || y[v] == y1);
-    const u32 corner = (x[v] == x1 ? 1u : 0u) | (y[v] == y1 ? 2u : 0u);
-    rect &= !(corners & (1u << corner));
-    corners |= 1u << corner;
-  }
-  if (!rect) {
-    ++g_nxcaa_take_why[kTakeNotCovering];
-    return false;
-  }
   // To host pixels of the target, as the vertex shader and the viewport take them.
   const float factor = t.scale.Factor();
-  float left, right, top, bottom;
-  if (vp.screen_space) {
-    // pixel = position * screen_scale + screen_offset, in guest pixels of what clip space spans.
-    const float ax = x0 * vp.screen_scale[0] + vp.screen_offset[0], bx = x1 * vp.screen_scale[0] + vp.screen_offset[0];
-    const float ay = y0 * vp.screen_scale[1] + vp.screen_offset[1], by = y1 * vp.screen_scale[1] + vp.screen_offset[1];
-    left = std::min(ax, bx) * factor + vp.viewport.x;
-    right = std::max(ax, bx) * factor + vp.viewport.x;
-    top = std::min(ay, by) * factor + vp.viewport.y;
-    bottom = std::max(ay, by) * factor + vp.viewport.y;
-  } else {
-    const float height = std::fabs(vp.viewport.height);
-    left = vp.viewport.x + (x0 + 1.0f) * 0.5f * vp.viewport.width;
-    right = vp.viewport.x + (x1 + 1.0f) * 0.5f * vp.viewport.width;
-    top = vp.viewport.y + (1.0f - y1) * 0.5f * height;
-    bottom = vp.viewport.y + (1.0f - y0) * 0.5f * height;
+  float px[6], py[6];
+  for (u32 v = 0; v < verts; ++v) {
+    if (vp.screen_space) {
+      // pixel = position * screen_scale + screen_offset, in guest pixels of what clip space spans.
+      px[v] = (x[v] * vp.screen_scale[0] + vp.screen_offset[0]) * factor + vp.viewport.x;
+      py[v] = (y[v] * vp.screen_scale[1] + vp.screen_offset[1]) * factor + vp.viewport.y;
+    } else {
+      px[v] = vp.viewport.x + (x[v] + 1.0f) * 0.5f * vp.viewport.width;
+      py[v] = vp.viewport.y + (1.0f - y[v]) * 0.5f * std::fabs(vp.viewport.height);
+    }
   }
-  // Every pixel centre strictly inside (a centre on an edge is not counted on).
   const float tw = float(c.scale.Size(c.width)), th = float(c.scale.Size(c.height));
   constexpr float kInside = 1.0f / 64.0f;
-  if (!(left <= 0.5f - kInside && top <= 0.5f - kInside && right >= tw - 0.5f + kInside &&
-        bottom >= th - 0.5f + kInside)) {
+  bool covers;
+  const bool one_triangle = verts == 3 && call.primitive != kRectangleList;
+  if (one_triangle) {
+    // Every corner pixel centre strictly inside the triangle (it is convex, so every centre between them is).
+    const float area = (px[1] - px[0]) * (py[2] - py[0]) - (py[1] - py[0]) * (px[2] - px[0]);
+    const float sign = area > 0.0f ? 1.0f : -1.0f;
+    covers = area != 0.0f;
+    for (u32 e = 0; e < 3 && covers; ++e) {
+      const float ax = px[e], ay = py[e], ex = px[(e + 1) % 3] - ax, ey = py[(e + 1) % 3] - ay;
+      const float length = std::sqrt(ex * ex + ey * ey);
+      for (u32 k = 0; k < 4 && covers; ++k) {
+        const float cx = (k & 1u) ? tw - 0.5f : 0.5f, cy = (k & 2u) ? th - 0.5f : 0.5f;
+        covers = sign * (ex * (cy - ay) - ey * (cx - ax)) >= kInside * length;
+      }
+    }
+  } else {
+    // An axis-aligned rectangle: two x values, two y values, every vertex on a corner.
+    const float left = *std::min_element(px, px + verts), right = *std::max_element(px, px + verts);
+    const float top = *std::min_element(py, py + verts), bottom = *std::max_element(py, py + verts);
+    u32 corner[6];
+    covers = right > left && bottom > top;
+    for (u32 v = 0; v < verts && covers; ++v) {
+      covers = (px[v] == left || px[v] == right) && (py[v] == top || py[v] == bottom);
+      corner[v] = (px[v] == right ? 1u : 0u) | (py[v] == bottom ? 2u : 0u);
+    }
+    // The corners of vertices a..a+2 as bits; 0 when two of them are one corner.
+    const auto three = [&](u32 a) -> u32 {
+      const u32 m = (1u << corner[a]) | (1u << corner[a + 1]) | (1u << corner[a + 2]);
+      return std::popcount(m) == 3 ? m : 0u;
+    };
+    if (covers && (call.primitive == kRectangleList || call.primitive == kQuadList)) {
+      u32 seen = 0;
+      for (u32 v = 0; v < verts; ++v)
+        seen |= 1u << corner[v];
+      covers = u32(std::popcount(seen)) == verts;
+    } else if (covers) {
+      // Two triangles fill the rectangle only if the corners they leave out are opposite ones.
+      const u32 first = three(0), second = three(call.primitive == kTriangleList ? 3 : 1);
+      covers = first && second &&
+               (u32(std::countr_zero(~first)) ^ u32(std::countr_zero(~second))) == 3u;
+    }
+    // Every pixel centre strictly inside (a centre on an edge is not counted on).
+    covers = covers && left <= 0.5f - kInside && top <= 0.5f - kInside && right >= tw - 0.5f + kInside &&
+             bottom >= th - 0.5f + kInside;
+  }
+  if (!covers) {
     ++g_nxcaa_take_why[kTakeNotCovering];
     static u32 said = 0;
     if (said < 12) {
       ++said;
-      RGPU_INFO("[take] VS {:016X}: rectangle {:.3f},{:.3f}-{:.3f},{:.3f} does not cover {}x{}", hash, left, top, right,
-                bottom, u32(tw), u32(th));
+      RGPU_INFO("[take] VS {:016X}: primitive {} of {} vertices, ({:.1f},{:.1f}) ({:.1f},{:.1f}) ({:.1f},{:.1f}) does "
+                "not cover {}x{}", hash, u32(call.primitive), verts, px[0], py[0], px[1], py[1], px[2], py[2], u32(tw),
+                u32(th));
     }
     return false;
   }

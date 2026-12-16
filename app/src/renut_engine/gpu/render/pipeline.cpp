@@ -501,6 +501,10 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
     spec[spec_count++] = plume::RenderSpecConstant(926, key.fetch_pad);
     sasrt::gpu_round::Count(sasrt::gpu_round::kPlainFetches);  // pipelines built with it (the 10 s line)
   }
+  // banjo_deko3d_blur_merge (2026-12-11): the 16-tap blur's pixel shader takes 8 bilinear taps (constant 1500; pass blurmerge).
+  if (key.pixel_shader && banjo::renut_gpu::BlurMergeOn() &&
+      static_cast<const ShaderCacheEntry *>(key.pixel_shader)->hash == 0xEF462022CBC45650ull)
+    spec[spec_count++] = plume::RenderSpecConstant(1500, 1);
   // banjo-nx (banjo_deko3d_tess_spec, 2026-10-18): not a tessellated draw: the vertex shader's patch kind is 0
   // (SharedConstants.tessellation[0], constant 904 + 1). Decided by the key: no new pipelines.
   if (!key.per_instance_streams && banjo::renut_gpu::TessSpecOn())

@@ -1,1 +1,6 @@
 # NCAA 2014-nx: guest functions with a hand-written native (none until console profiles of this game).
+# Console profile 2026-12-12 (LOGS 12122026-153505): 4.3 % of the draw-submitting game thread; the machine copy is
+# 28 KB of code, its samples in register and stack traffic around three matrix inverses and two products.
+82467FD8 calls=82468580,82469020,82468ED8
+# 1.8 % of the draw-submitting thread (same run): a loop over 44 dirty bits, mostly empty.
+82469110 calls=82494DB0,824691B0

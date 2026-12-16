@@ -95,7 +95,9 @@ enum : uint32_t {
   kXformChain = 21,  // katamari-nx (2026-11-01, rc10): sub_82277E70
   kBoxTest = 22,     // sub_82265C08
   kXlateMul = 23,    // sub_8223A970
-  kNatives = 24
+  kViewConstants = 24,  // ncaa: sub_82467FD8
+  kSlotFlush = 25,      // ncaa: sub_82469110
+  kNatives = 26
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -233,6 +235,140 @@ template <class S>
   REX_CARD(e0 + 8u);
   REX_CARD(e0 + 12u);
   return true;
+}
+
+// sub_82467DB8 (the XDK's 4x4 inverse, by cofactors and one Newton step on the reciprocal determinant) on the four rows
+// as they sit in host registers: its own statements with the stack round trips taken out. The determinant, which
+// sub_82A81F70 only stores in its own frame, is not stored.
+[[gnu::noinline]] inline void Inverse4x4(PPCContext& __restrict ctx, const PPCVRegister* __restrict in, PPCVRegister* __restrict out) {
+  PPCVRegister v0{}, v1{}, v2{}, v3{}, v4{}, v5{}, v6{}, v7{}, v8{}, v9{}, v10{}, v11{}, v12{}, v13{}, v30{}, v31{}, v32{}, v33{}, v34{}, v35{}, v36{}, v37{}, v38{}, v39{}, v40{}, v41{}, v42{}, v43{}, v44{}, v45{}, v46{}, v47{}, v48{}, v49{}, v50{}, v51{}, v52{}, v53{}, v54{}, v55{}, v56{}, v57{}, v58{}, v59{}, v60{}, v61{}, v62{}, v63{};
+  PPCVRegister vTemp{};
+  PPCRegister temp{};
+  ctx.fpscr.enableFlushMode();
+  simde_mm_store_si128((simde__m128i*)v63.u32, simde_mm_set1_epi32(int(0xFFFFFFFF)));
+  {
+  simde__m128i a = simde_mm_load_si128((simde__m128i*)v63.u8);
+  simde__m128i b = simde_mm_load_si128((simde__m128i*)v63.u8);
+  simde__m128i shift = simde_mm_and_si128(b, simde_mm_set1_epi32(0x1F));
+  simde_mm_store_si128((simde__m128i*)v59.u8, REX_SLLV_31(a, shift));
+  }
+  v63 = in[1];
+  v62 = in[3];
+  v60 = in[2];
+  v61 = in[0];
+  simde_mm_store_si128((simde__m128i*)v56.u32, simde_mm_unpacklo_epi32(simde_mm_load_si128((simde__m128i*)v60.u32), simde_mm_load_si128((simde__m128i*)v61.u32)));
+  simde_mm_store_si128((simde__m128i*)v58.u32, simde_mm_unpacklo_epi32(simde_mm_load_si128((simde__m128i*)v62.u32), simde_mm_load_si128((simde__m128i*)v63.u32)));
+  simde_mm_store_si128((simde__m128i*)v52.u8, simde_mm_load_si128((simde__m128i*)v56.u8));
+  simde_mm_store_si128((simde__m128i*)v57.u32, simde_mm_unpackhi_epi32(simde_mm_load_si128((simde__m128i*)v62.u32), simde_mm_load_si128((simde__m128i*)v63.u32)));
+  simde_mm_store_si128((simde__m128i*)v55.u32, simde_mm_unpackhi_epi32(simde_mm_load_si128((simde__m128i*)v60.u32), simde_mm_load_si128((simde__m128i*)v61.u32)));
+  simde_mm_store_si128((simde__m128i*)v63.u32, simde_mm_set1_epi32(int(0x0)));
+  simde_mm_store_si128((simde__m128i*)v53.u32, simde_mm_unpackhi_epi32(simde_mm_load_si128((simde__m128i*)v58.u32), simde_mm_load_si128((simde__m128i*)v56.u32)));
+  simde_mm_store_si128((simde__m128i*)v0.u8, simde_mm_load_si128((simde__m128i*)v58.u8));
+  simde_mm_store_si128((simde__m128i*)v51.u32, simde_mm_unpacklo_epi32(simde_mm_load_si128((simde__m128i*)v58.u32), simde_mm_load_si128((simde__m128i*)v56.u32)));
+  simde_mm_store_si128((simde__m128i*)v54.u8, simde_mm_load_si128((simde__m128i*)v57.u8));
+  simde_mm_store_si128((simde__m128i*)v50.u32, simde_mm_unpacklo_epi32(simde_mm_load_si128((simde__m128i*)v57.u32), simde_mm_load_si128((simde__m128i*)v55.u32)));
+  simde_mm_store_ps(v52.f32, simde_mm_blend_ps(simde_mm_load_ps(v52.f32), simde_mm_permute_ps(simde_mm_load_ps(v55.f32), 78), 3));
+  simde_mm_store_si128((simde__m128i*)v49.u32, simde_mm_unpackhi_epi32(simde_mm_load_si128((simde__m128i*)v57.u32), simde_mm_load_si128((simde__m128i*)v55.u32)));
+  simde_mm_store_si128((simde__m128i*)v13.u8, simde_mm_load_si128((simde__m128i*)v55.u8));
+  simde_mm_store_si128((simde__m128i*)v48.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v53.u32), 0xFA));
+  simde_mm_store_ps(v0.f32, simde_mm_blend_ps(simde_mm_load_ps(v0.f32), simde_mm_permute_ps(simde_mm_load_ps(v57.f32), 78), 3));
+  simde_mm_store_si128((simde__m128i*)v47.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v51.u32), 0x44));
+  simde_mm_store_ps(v54.f32, simde_mm_blend_ps(simde_mm_load_ps(v54.f32), simde_mm_permute_ps(simde_mm_load_ps(v58.f32), 78), 12));
+  simde_mm_store_si128((simde__m128i*)v12.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v53.u32), 0x44));
+  simde_mm_store_si128((simde__m128i*)v11.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v51.u32), 0xFA));
+  simde_mm_store_ps(v13.f32, simde_mm_blend_ps(simde_mm_load_ps(v13.f32), simde_mm_permute_ps(simde_mm_load_ps(v56.f32), 78), 12));
+  simde_mm_store_si128((simde__m128i*)v46.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v50.u32), 0x44));
+  ctx.fpscr.enableFlushMode();
+  simde_mm_store_ps(v5.f32, simde_mm_mul_ps(simde_mm_load_ps(v48.f32), simde_mm_load_ps(v47.f32)));
+  simde_mm_store_si128((simde__m128i*)v45.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v49.u32), 0xFA));
+  simde_mm_store_ps(v6.f32, simde_mm_mul_ps(simde_mm_load_ps(v52.f32), simde_mm_load_ps(v54.f32)));
+  simde_mm_store_si128((simde__m128i*)v10.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v49.u32), 0x44));
+  simde_mm_store_si128((simde__m128i*)v9.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v50.u32), 0xFA));
+  simde_mm_store_si128((simde__m128i*)v42.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v50.u32), 0x9E));
+  simde_mm_store_ps(v4.f32, simde_mm_mul_ps(simde_mm_load_ps(v45.f32), simde_mm_load_ps(v46.f32)));
+  simde_mm_store_si128((simde__m128i*)v44.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v51.u32), 0x9E));
+  simde_mm_store_si128((simde__m128i*)v43.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v53.u32), 0x7B));
+  simde_mm_store_si128((simde__m128i*)v41.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v49.u32), 0x7B));
+  simde_mm_store_si128((simde__m128i*)v8.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v50.u32), 0x49));
+  simde_mm_store_si128((simde__m128i*)v40.u32, simde_mm_unpackhi_epi32(simde_mm_load_si128((simde__m128i*)v59.u32), simde_mm_load_si128((simde__m128i*)v63.u32)));
+  simde_mm_store_si128((simde__m128i*)v39.u32, simde_mm_unpackhi_epi32(simde_mm_load_si128((simde__m128i*)v63.u32), simde_mm_load_si128((simde__m128i*)v59.u32)));
+  simde_mm_store_si128((simde__m128i*)v7.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v49.u32), 0x12));
+  simde_mm_store_si128((simde__m128i*)v38.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v50.u32), 0x33));
+  simde_mm_store_ps(v3.f32, REX_VNMSUBFP(simde_mm_load_ps(v12.f32), simde_mm_load_ps(v11.f32), simde_mm_load_ps(v5.f32)));
+  simde_mm_store_si128((simde__m128i*)v5.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v51.u32), 0x49));
+  simde_mm_store_ps(v12.f32, REX_VNMSUBFP(simde_mm_load_ps(v0.f32), simde_mm_load_ps(v13.f32), simde_mm_load_ps(v6.f32)));
+  simde_mm_store_si128((simde__m128i*)v6.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v53.u32), 0x12));
+  simde_mm_store_ps(v0.f32, REX_VNMSUBFP(simde_mm_load_ps(v10.f32), simde_mm_load_ps(v9.f32), simde_mm_load_ps(v4.f32)));
+  simde_mm_store_si128((simde__m128i*)v37.u8, simde_mm_load_si128((simde__m128i*)v3.u8));
+  simde_mm_store_si128((simde__m128i*)v36.u8, simde_mm_load_si128((simde__m128i*)v12.u8));
+  simde_mm_store_si128((simde__m128i*)v13.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v37.u32), 0x63));
+  simde_mm_store_si128((simde__m128i*)v35.u8, simde_mm_load_si128((simde__m128i*)v0.u8));
+  simde_mm_store_si128((simde__m128i*)v0.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v37.u32), 0x39));
+  simde_mm_store_si128((simde__m128i*)v34.u8, simde_mm_load_si128((simde__m128i*)v13.u8));
+  simde_mm_store_si128((simde__m128i*)v12.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v35.u32), 0x63));
+  simde_mm_store_si128((simde__m128i*)v11.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v35.u32), 0x39));
+  simde_mm_store_si128((simde__m128i*)v33.u8, simde_mm_load_si128((simde__m128i*)v0.u8));
+  simde_mm_store_ps(v0.f32, simde_mm_blend_ps(simde_mm_load_ps(v0.f32), simde_mm_permute_ps(simde_mm_load_ps(v36.f32), 147), 1));
+  simde_mm_store_ps(v13.f32, simde_mm_blend_ps(simde_mm_load_ps(v13.f32), simde_mm_permute_ps(simde_mm_load_ps(v36.f32), 78), 2));
+  simde_mm_store_ps(v34.f32, simde_mm_blend_ps(simde_mm_load_ps(v34.f32), simde_mm_permute_ps(simde_mm_load_ps(v36.f32), 147), 8));
+  simde_mm_store_si128((simde__m128i*)v32.u8, simde_mm_load_si128((simde__m128i*)v12.u8));
+  simde_mm_store_si128((simde__m128i*)v62.u8, simde_mm_load_si128((simde__m128i*)v11.u8));
+  simde_mm_store_ps(v33.f32, simde_mm_blend_ps(simde_mm_load_ps(v33.f32), simde_mm_permute_ps(simde_mm_load_ps(v36.f32), 228), 4));
+  simde_mm_store_ps(v4.f32, simde_mm_mul_ps(simde_mm_load_ps(v42.f32), simde_mm_load_ps(v34.f32)));
+  simde_mm_store_ps(v32.f32, simde_mm_blend_ps(simde_mm_load_ps(v32.f32), simde_mm_permute_ps(simde_mm_load_ps(v36.f32), 57), 8));
+  simde_mm_store_ps(v62.f32, simde_mm_blend_ps(simde_mm_load_ps(v62.f32), simde_mm_permute_ps(simde_mm_load_ps(v36.f32), 78), 4));
+  simde_mm_store_ps(v3.f32, simde_mm_mul_ps(simde_mm_load_ps(v41.f32), simde_mm_load_ps(v33.f32)));
+  simde_mm_store_ps(v2.f32, simde_mm_mul_ps(simde_mm_load_ps(v44.f32), simde_mm_load_ps(v32.f32)));
+  simde_mm_store_ps(v1.f32, simde_mm_mul_ps(simde_mm_load_ps(v43.f32), simde_mm_load_ps(v62.f32)));
+  simde_mm_store_ps(v30.f32, REX_VNMSUBFP(simde_mm_load_ps(v8.f32), simde_mm_load_ps(v0.f32), simde_mm_load_ps(v4.f32)));
+  simde_mm_store_si128((simde__m128i*)v61.u8, simde_mm_alignr_epi8(simde_mm_load_si128((simde__m128i*)v37.u8), simde_mm_load_si128((simde__m128i*)v36.u8), 8));
+  simde_mm_store_ps(v12.f32, simde_mm_blend_ps(simde_mm_load_ps(v12.f32), simde_mm_permute_ps(simde_mm_load_ps(v36.f32), 228), 2));
+  simde_mm_store_ps(v11.f32, simde_mm_blend_ps(simde_mm_load_ps(v11.f32), simde_mm_permute_ps(simde_mm_load_ps(v36.f32), 57), 1));
+  simde_mm_store_ps(v3.f32, REX_VNMSUBFP(simde_mm_load_ps(v7.f32), simde_mm_load_ps(v13.f32), simde_mm_load_ps(v3.f32)));
+  simde_mm_store_si128((simde__m128i*)v4.u8, simde_mm_xor_si128(simde_mm_load_si128((simde__m128i*)v38.u8), simde_mm_load_si128((simde__m128i*)v40.u8)));
+  simde_mm_store_si128((simde__m128i*)v10.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v37.u32), 0xB1));
+  simde_mm_store_si128((simde__m128i*)v9.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v35.u32), 0xB1));
+  simde_mm_store_si128((simde__m128i*)v31.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v61.u32), 0xC7));
+  simde_mm_store_ps(v7.f32, REX_VNMSUBFP(simde_mm_load_ps(v6.f32), simde_mm_load_ps(v12.f32), simde_mm_load_ps(v1.f32)));
+  simde_mm_store_ps(v6.f32, REX_VNMSUBFP(simde_mm_load_ps(v5.f32), simde_mm_load_ps(v11.f32), simde_mm_load_ps(v2.f32)));
+  simde_mm_store_si128((simde__m128i*)v60.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v49.u32), 0x8D));
+  simde_mm_store_si128((simde__m128i*)v59.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v51.u32), 0x33));
+  simde_mm_store_ps(v10.f32, simde_mm_blend_ps(simde_mm_load_ps(v10.f32), simde_mm_permute_ps(simde_mm_load_ps(v36.f32), 147), 9));
+  simde_mm_store_si128((simde__m128i*)v58.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v53.u32), 0x8D));
+  simde_mm_store_ps(v9.f32, simde_mm_blend_ps(simde_mm_load_ps(v9.f32), simde_mm_permute_ps(simde_mm_load_ps(v36.f32), 57), 9));
+  simde_mm_store_ps(v13.f32, REX_VMADDFP(simde_mm_load_ps(v4.f32), simde_mm_load_ps(v31.f32), simde_mm_load_ps(v30.f32)));
+  simde_mm_store_si128((simde__m128i*)v57.u32, simde_mm_unpacklo_epi32(simde_mm_load_si128((simde__m128i*)v36.u32), simde_mm_load_si128((simde__m128i*)v35.u32)));
+  simde_mm_store_si128((simde__m128i*)v0.u8, simde_mm_xor_si128(simde_mm_load_si128((simde__m128i*)v60.u8), simde_mm_load_si128((simde__m128i*)v39.u8)));
+  simde_mm_store_si128((simde__m128i*)v8.u8, simde_mm_xor_si128(simde_mm_load_si128((simde__m128i*)v59.u8), simde_mm_load_si128((simde__m128i*)v40.u8)));
+  simde_mm_store_si128((simde__m128i*)v12.u8, simde_mm_xor_si128(simde_mm_load_si128((simde__m128i*)v58.u8), simde_mm_load_si128((simde__m128i*)v39.u8)));
+  simde_mm_store_si128((simde__m128i*)v11.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v57.u32), 0xCB));
+  simde_mm_store_ps(v5.f32, REX_VMADDFP(simde_mm_load_ps(v0.f32), simde_mm_load_ps(v10.f32), simde_mm_load_ps(v3.f32)));
+  simde_mm_store_ps(v9.f32, REX_VMADDFP(simde_mm_load_ps(v12.f32), simde_mm_load_ps(v9.f32), simde_mm_load_ps(v7.f32)));
+  simde_mm_store_ps(v8.f32, REX_VMADDFP(simde_mm_load_ps(v8.f32), simde_mm_load_ps(v11.f32), simde_mm_load_ps(v6.f32)));
+  simde_mm_store_ps(v62.f32, simde_mm_dp_ps(simde_mm_load_ps(v13.f32), simde_mm_load_ps(v49.f32), 0xFF));
+  REX_FLUSH_KNOWN_ON();
+  simde_mm_store_ps(v0.f32, REX_VREFP(simde_mm_load_ps(v62.f32)));
+  REX_VUPKD3D_SHORT2(vTemp, temp, v63);
+  v56 = vTemp;
+  simde_mm_store_si128((simde__m128i*)v12.u8, simde_mm_load_si128((simde__m128i*)v62.u8));
+  simde_mm_store_si128((simde__m128i*)v7.u32, simde_mm_shuffle_epi32(simde_mm_load_si128((simde__m128i*)v56.u32), 0x0));
+  simde_mm_store_si128((simde__m128i*)v11.u8, simde_mm_load_si128((simde__m128i*)v7.u8));
+  simde_mm_store_ps(v6.f32, REX_VNMSUBFP(simde_mm_load_ps(v12.f32), simde_mm_load_ps(v0.f32), simde_mm_load_ps(v7.f32)));
+  simde_mm_store_si128((simde__m128i*)v10.u8, simde_mm_load_si128((simde__m128i*)v0.u8));
+  simde_mm_store_ps(v0.f32, REX_VMADDFP(simde_mm_load_ps(v0.f32), simde_mm_load_ps(v6.f32), simde_mm_load_ps(v0.f32)));
+  simde_mm_store_si128((simde__m128i*)v12.u8, simde_mm_load_si128((simde__m128i*)v0.u8));
+  simde_mm_store_ps(v6.f32, simde_mm_cmpeq_ps(simde_mm_load_ps(v0.f32), simde_mm_load_ps(v0.f32)));
+  simde_mm_store_ps(v11.f32, REX_VNMSUBFP(simde_mm_load_ps(v62.f32), simde_mm_load_ps(v12.f32), simde_mm_load_ps(v11.f32)));
+  simde_mm_store_ps(v0.f32, REX_VMADDFP(simde_mm_load_ps(v0.f32), simde_mm_load_ps(v11.f32), simde_mm_load_ps(v0.f32)));
+  simde_mm_store_si128((simde__m128i*)v12.u8, REX_VSEL(simde_mm_load_si128((simde__m128i*)v6.u8), simde_mm_load_si128((simde__m128i*)v10.u8), simde_mm_load_si128((simde__m128i*)v0.u8)));
+  simde_mm_store_ps(v55.f32, simde_mm_mul_ps(simde_mm_load_ps(v13.f32), simde_mm_load_ps(v12.f32)));
+  simde_mm_store_ps(v54.f32, simde_mm_mul_ps(simde_mm_load_ps(v5.f32), simde_mm_load_ps(v12.f32)));
+  simde_mm_store_ps(v53.f32, simde_mm_mul_ps(simde_mm_load_ps(v8.f32), simde_mm_load_ps(v12.f32)));
+  simde_mm_store_ps(v52.f32, simde_mm_mul_ps(simde_mm_load_ps(v9.f32), simde_mm_load_ps(v12.f32)));
+  out[0] = v55;
+  out[1] = v54;
+  out[2] = v53;
+  out[3] = v52;
 }
 
 }  // namespace detail
@@ -815,5 +951,179 @@ template <class S>
 }
 
 }  // namespace n_rex_XAudioMixFrameBufferChannel
+
+// sub_82467FD8 (NCAA 2014): the per-draw camera constants. Loads three matrices A, B, C through three globals, and
+// uploads 36 vectors: (A*B)*C, C, B, inv(B), inv(C), inv(B) transposed, A, A*B, inv(A) transposed. The recompiled
+// function passes each matrix to the inverse through guest memory and r4-r10, and keeps every result on its stack;
+// here they stay in registers and only what leaves the function is stored (nothing below the caller's r1 but what the
+// two callees are handed). Calls (hand.txt calls=): sub_82468580 (buffer of 144 words), sub_82469020, sub_82468ED8.
+namespace n_82467FD8 {
+
+[[gnu::always_inline]] inline void Load4(uint8_t* base, uint32_t p, PPCVRegister* out) {
+  for (uint32_t i = 0; i < 4; ++i) {
+    const uint32_t ea = (p + i * 16u) & ~0xFu;
+    simde_mm_store_si128((simde__m128i*)out[i].u8, REX_BSWAP128(simde_mm_load_si128((simde__m128i*)REX_RAW_ADDR(ea))));
+  }
+}
+
+// One row of m * n: the row's x, y, z, w splats against n's rows, in the original's operand order (zFirst: the
+// third multiply-add takes the matrix row first; yFirst the second).
+template <bool yMatrixFirst, bool zMatrixFirst>
+[[gnu::always_inline]] inline void Row(const PPCVRegister& m, const PPCVRegister* n, PPCVRegister& out) {
+  const simde__m128i r = simde_mm_load_si128((const simde__m128i*)m.u8);
+  const simde__m128 x = simde_mm_castsi128_ps(simde_mm_shuffle_epi32(r, 0xFF));
+  const simde__m128 y = simde_mm_castsi128_ps(simde_mm_shuffle_epi32(r, 0xAA));
+  const simde__m128 z = simde_mm_castsi128_ps(simde_mm_shuffle_epi32(r, 0x55));
+  const simde__m128 w = simde_mm_castsi128_ps(simde_mm_shuffle_epi32(r, 0x00));
+  const simde__m128 n0 = simde_mm_load_ps(n[0].f32), n1 = simde_mm_load_ps(n[1].f32);
+  const simde__m128 n2 = simde_mm_load_ps(n[2].f32), n3 = simde_mm_load_ps(n[3].f32);
+  simde__m128 a = simde_mm_mul_ps(x, n0);
+  if constexpr (yMatrixFirst) a = REX_VMADDFP(n1, y, a);
+  else a = REX_VMADDFP(y, n1, a);
+  if constexpr (zMatrixFirst) a = REX_VMADDFP(n2, z, a);
+  else a = REX_VMADDFP(z, n2, a);
+  a = REX_VMADDFP(w, n3, a);
+  simde_mm_store_ps(out.f32, a);
+}
+
+// vmrghw / vmrglw as the original chains them over (row0, row2) and (row1, row3).
+[[gnu::always_inline]] inline void Transpose(const PPCVRegister* in, PPCVRegister* out) {
+  const auto load = [](const PPCVRegister& v) { return simde_mm_load_si128((const simde__m128i*)v.u8); };
+  const simde__m128i i0 = load(in[0]), i1 = load(in[1]), i2 = load(in[2]), i3 = load(in[3]);
+  const simde__m128i h0 = simde_mm_unpackhi_epi32(i2, i0), l0 = simde_mm_unpacklo_epi32(i2, i0);
+  const simde__m128i h1 = simde_mm_unpackhi_epi32(i3, i1), l1 = simde_mm_unpacklo_epi32(i3, i1);
+  simde_mm_store_si128((simde__m128i*)out[0].u8, simde_mm_unpackhi_epi32(h1, h0));
+  simde_mm_store_si128((simde__m128i*)out[1].u8, simde_mm_unpacklo_epi32(h1, h0));
+  simde_mm_store_si128((simde__m128i*)out[2].u8, simde_mm_unpackhi_epi32(l1, l0));
+  simde_mm_store_si128((simde__m128i*)out[3].u8, simde_mm_unpacklo_epi32(l1, l0));
+}
+
+template <class C, class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, S& s) {
+  if (!On(kViewConstants)) [[unlikely]] return false;
+  s.Hand(kViewConstants, 576);
+  constexpr uint32_t kGlobals = 0x83E90000u;
+  const uint32_t owner_a = REX_LOAD_D_U32(kGlobals, 6840), owner_b = REX_LOAD_D_U32(kGlobals, 6688);
+  const uint32_t owner_c = REX_LOAD_D_U32(kGlobals, 10148);
+  // 36 vectors in upload order.
+  PPCVRegister out[36];
+  PPCVRegister* const wvp = out;
+  PPCVRegister* const c = out + 4;
+  PPCVRegister* const b = out + 8;
+  PPCVRegister* const a = out + 24;
+  PPCVRegister* const ab = out + 28;
+  Load4(base, REX_LOAD_D_U32(owner_a, 76), a);
+  Load4(base, REX_LOAD_D_U32(owner_b, 76), b);
+  Load4(base, REX_LOAD_D_U32(owner_c, 76), c);
+  ctx.fpscr.enableFlushMode();
+  Row<true, false>(a[0], b, ab[0]);
+  Row<false, false>(a[1], b, ab[1]);
+  Row<false, true>(a[2], b, ab[2]);
+  Row<false, true>(a[3], b, ab[3]);
+  for (int i = 0; i < 4; ++i) Row<false, true>(ab[i], c, wvp[i]);
+  detail::Inverse4x4(ctx, b, out + 12);
+  detail::Inverse4x4(ctx, c, out + 16);
+  Transpose(out + 12, out + 20);
+  PPCVRegister inv_a[4];
+  detail::Inverse4x4(ctx, a, inv_a);
+  Transpose(inv_a, out + 32);
+
+  const uint32_t sp = ctx.r1.u32, frame = sp - 960u;
+  uint32_t dst;
+  const bool buffered = static_cast<int32_t>(REX_LOAD_D_U32(kGlobals, 3200)) == 1;
+  if (buffered) {
+    if (!s.Note(frame, 4u) || !s.Note(frame + 96u, 4u)) return true;
+    REX_STORE_D_U32_C(frame, 0, sp);
+    REX_STORE_D_U32_C(frame, 96, 0u);  // sub_82467DA8
+    ctx.r1.u32 = frame;
+    ctx.r3.u64 = frame + 96u;
+    ctx.r4.u64 = 144;
+    C::sub_82468580(ctx, base, s);
+    if (s.Stopped()) return true;
+    dst = ctx.r3.u32;
+    if (!s.Note(kGlobals + 10264u, 4u)) return true;
+    const uint32_t holder = REX_LOAD_D_U32(kGlobals, 10264);
+    if (!s.Note(holder, 4u)) return true;
+    REX_STORE_D_U32_C(holder, 0, dst);
+  } else {
+    const uint32_t flags = REX_LOAD_D_U32(kGlobals, 11392);
+    if (!(flags & 1u)) {
+      if (!s.Note(kGlobals + 11392u, 4u)) return true;
+      REX_STORE_D_U32_C(kGlobals, 11392, flags | 1u);
+    }
+    if (!s.Note(frame, 4u)) return true;
+    REX_STORE_D_U32_C(frame, 0, sp);
+    ctx.r1.u32 = frame;
+    dst = kGlobals + 10816u;
+  }
+  for (uint32_t i = 0; i < 36; ++i) {
+    const uint32_t ea = (dst + i * 16u) & ~0xFu;
+    if (!s.Note(ea, 16u)) return true;
+    REX_CARD(ea), simde_mm_store_si128((simde__m128i*)REX_RAW_ADDR(ea),
+                                       REX_BSWAP128(simde_mm_load_si128((const simde__m128i*)out[i].u8)));
+  }
+  ctx.r3.u64 = 0;
+  ctx.r4.u64 = dst;
+  ctx.r5.u64 = 36;
+  if (buffered) C::sub_82469020(ctx, base, s);
+  else C::sub_82468ED8(ctx, base, s);
+  ctx.r1.u32 = sp;
+  return true;
+}
+
+}  // namespace n_82467FD8
+
+// sub_82469110: the per-slot flush. Bits 1..44 of the u64 at device + 624 each name one slot: its bit is cleared, then
+// sub_82494DB0(type, resource) gives the value sub_824691B0(device, state, value) takes, from the slot's 20-byte entry
+// (device + 620, type at +12, state at +8) and the resource word at device + 636. The recompiled function tries all 44
+// bits, reading the u64 for each; here only the set ones are visited. The u64 is read again after every call, so a bit a
+// callee sets above the current one is still taken. Calls (hand.txt calls=): sub_82494DB0, sub_824691B0.
+namespace n_82469110 {
+
+template <class C, class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, S& s) {
+  if (!On(kSlotFlush)) [[unlikely]] return false;
+  s.Hand(kSlotFlush, 1);
+  const uint32_t device = ctx.r3.u32, sp = ctx.r1.u32, frame = sp - 128u;
+  if (!s.Note(frame, 4u)) return true;
+  REX_CHAIN_STORE(REX_STORE_U32(frame, sp));
+  ctx.r1.u32 = frame;
+  if (REX_LOAD_D_U64(device, 624) != 0) {
+    constexpr uint64_t kSlots = 0x00001FFFFFFFFFFEull;  // bits 1..44
+    uint32_t next = 1;
+    for (;;) {
+      const uint64_t mask = REX_LOAD_D_U64(device, 624);
+      const uint64_t left = next < 45u ? mask & kSlots & (~0ull << next) : 0;
+      if (left == 0) {
+        // The registers as the original's last, empty iteration leaves them.
+        if (next < 45u) {
+          ctx.r10.u64 = mask;
+          ctx.r9.u64 = 0;
+        }
+        break;
+      }
+      const uint32_t bit = uint32_t(__builtin_ctzll(left)), at = bit - 1u;
+      ctx.r9.u64 = mask & ~(1ull << bit);
+      if (!s.Note(device + 624u, 8u)) return true;
+      REX_STORE_D_U64_C(device, 624, ctx.r9.u64);
+      PPCRegister type, value;
+      value.u64 = REX_LOAD_D_U32(device + 636u + at * 4u, 0);
+      ctx.r10.u64 = uint64_t(REX_LOAD_D_U32(device, 620)) + 20u + at * 20u;
+      type.u64 = REX_LOAD_D_U32(ctx.r10.u32, 12);
+      C::sub_82494DB0(ctx, base, s, type, value);
+      if (s.Stopped()) return true;
+      ctx.r4.u64 = REX_LOAD_D_U32(ctx.r10.u32, 8);
+      ctx.r5.u64 = type.u64;
+      ctx.r3.u64 = device;
+      C::sub_824691B0(ctx, base, s);
+      if (s.Stopped()) return true;
+      next = bit + 1u;
+    }
+  }
+  ctx.r1.u32 = sp;
+  return true;
+}
+
+}  // namespace n_82469110
 
 }  // namespace banjo::hand

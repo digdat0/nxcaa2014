@@ -54,6 +54,7 @@ struct Latched {
   bool output_trim = false;
   bool depth_words_view = false;
   bool tess_spec = false;
+  bool blur_merge = false;
   bool fetch_spec = false;
   bool alpha_spec = false;
   bool draw_resolves = false;
@@ -621,6 +622,8 @@ bool Deko3DAsyncVariantsOn();  // banjo_deko3d_async_variants (2026-10-21)
 [[gnu::always_inline]] inline bool AlphaSpecOn() { return Latch().alpha_spec; }
 // banjo_deko3d_tess_spec / banjo_deko3d_vs_outputs (2026-10-18): constants 904 and 905 of the deko3d shaders.
 [[gnu::always_inline]] inline bool TessSpecOn() { return Latch().tess_spec; }
+// banjo_deko3d_blur_merge (2026-12-11): constant 1500 of pixel shader EF462022CBC45650 (tools/deko3d_glsl_opt.py blurmerge).
+[[gnu::always_inline]] inline bool BlurMergeOn() { return Latch().blur_merge; }
 // banjo_gpu_fetch_spec: a tessellated draw's constants 904 and 920-923 (render/draw.cpp FetchSpecWords).
 [[gnu::always_inline]] inline bool FetchSpecOn() { return Latch().fetch_spec; }
 bool Deko3DVsOutputsOn();

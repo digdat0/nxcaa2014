@@ -251,6 +251,11 @@ REXCVAR_DEFINE_BOOL(banjo_deko3d_tess_spec, true, "Banjo/Enhancements",
                     "deko3d renderer (2026-10-18): a pipeline that is not a tessellated draw's gives its vertex shader "
                     "the patch kind 0 as specialization constant 904: the tessellation code goes. No new pipelines. "
                     "Same pixels");
+REXCVAR_DEFINE_BOOL(banjo_deko3d_blur_merge, true, "Banjo/Enhancements",
+                    "deko3d renderer (2026-12-11): the game's 16-tap directional blur (pixel shader EF462022CBC45650, "
+                    "2.9 ms a frame on the console) takes 8 bilinear taps, each between two of the original taps: half "
+                    "the texture fetches. Slightly different pixels (a bilinear tap in place of two). Needs the plain-fetch "
+                    "variant; deko3d shader constant 1500");
 REXCVAR_DEFINE_BOOL(banjo_gpu_fetch_spec, true, "Banjo/Enhancements",
                     "deko3d renderer (banjo-nx 2026-10-31; vivapinata-nx 2026-11-03: this game's terrain): a tessellated draw "
                     "gives its vertex shader its patch kind (constant 904) and the vertex types of its first four bound "
@@ -3237,6 +3242,7 @@ void LatchTuning() {
   g_latched.output_trim = ::renut::gpu::UsesVulkanBindings() && EnhancementActive(EnhancementGroup::kNonCpu, REXCVAR_GET(banjo_gpu_output_trim));
   g_latched.depth_words_view = EnhancementActive(EnhancementGroup::kNonCpu, REXCVAR_GET(banjo_gpu_depth_words_view));
   g_latched.tess_spec = REXCVAR_GET(banjo_deko3d_tess_spec);
+  g_latched.blur_merge = REXCVAR_GET(banjo_deko3d_blur_merge);
   g_latched.alpha_spec = REXCVAR_GET(banjo_deko3d_alpha_spec);
   g_latched.draw_resolves = REXCVAR_GET(banjo_deko3d_draw_resolves);
   g_latched.resolve_skip = REXCVAR_GET(banjo_renut_resolve_skip);

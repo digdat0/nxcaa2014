@@ -126,14 +126,14 @@ static void NxcaaGpuTestRows(std::vector<blur::GameMenuDialog::Setting>& rows, i
     blur::GameMenuDialog::Setting take;
     take.label = "Skip full-screen copies";
     take.key = "nxcaa_fullscreen_take";
-    take.help = "Skips a GPU copy that the next pass overwrites. Checked: only when the rectangle's corners cover the "
+    take.help = "Skips a GPU copy that the next pass overwrites. Checked: only when the next pass is known to cover the "
                 "screen (same picture). Unchecked: faster in more cases, but can leave stale rectangles.";
     take.restart = false;
     take.always_in_file = false;
     take.choices.push_back({"Off", "0", "0"});
     take.choices.push_back({"Checked (same picture)", "1", "1"});
     take.choices.push_back({"Unchecked (watch the picture)", "2", "2"});
-    take.default_choice = 0;
+    take.default_choice = 1;
     rows.insert(rows.begin() + 1, std::move(take));
 }
 

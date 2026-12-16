@@ -982,6 +982,9 @@ def main():
                 if at + 1 < len(parts) and parts[at + 1].isdigit():
                     spec[FLAG_GS] = int(parts[at + 1])
             pipelines.append(((parts[1], parts[3]), spec))
+    # NCAA 14 (2026-12-11): banjo_deko3d_blur_merge: render/pipeline.cpp gives the blur's pixel shader constant 1500 = 1.
+    if os.environ.get('NCAA_BLUR_MERGE', '1') != '0':
+        pipelines = [(h, {**sp, 1500: 1} if h[1].upper() == 'EF462022CBC45650' else sp) for h, sp in pipelines]
     # pgr3-nx (2026-12-03): --drop, the constants of features the shipped settings now leave off taken out of every
     # pipeline (the lists were recorded with them on; the game asks for the variants without them).
     if a.drop:
