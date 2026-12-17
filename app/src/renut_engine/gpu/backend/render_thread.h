@@ -17,6 +17,7 @@
  */
 #pragma once
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
@@ -31,8 +32,11 @@ namespace renut::gpu::render_thread {
 // render thread, so work held back on the game's side (a tile's command buffer run waiting for its twin) is queued
 // before anything after it. Set once at start-up; null for none.
 void SetBeforePushHook(void (*hook)());
-// banjo-nx (2026-11-23, banjo_renut_tile_twin_merge): a second such hook, called before the first.
-void SetBeforePushHook2(void (*hook)());
+// banjo-nx (2026-11-23, banjo_renut_tile_twin_merge): a second such hook, called before the first. pgr4-nx (2026-12-11,
+// A/B 611): 'armed', when given, is false whenever the hook would do nothing (the push then skips the call).
+void SetBeforePushHook2(void (*hook)(), const std::atomic<bool> *armed = nullptr);
+// pgr4-nx (2026-12-11, A/B 611): the push's switches on one line, once a frame (queued.cpp's RefreshDrawHot).
+void RefreshPushHot();
 // banjo-nx (2026-11-23): one of the two hooks now (1: SetBeforePushHook's, 2: SetBeforePushHook2's), when set: work held
 // by the other holder queued before this one holds its own, so at most one thing is held at a time.
 void RunBeforePushHook(int which);
@@ -76,6 +80,14 @@ std::string SubmitWorkerReport();  // "; submit worker: ..." for the 10 s report
 void QueueCallbackMarker(uint64_t seq);
 uint64_t CallbacksReached();
 void CallbacksRun(uint64_t seq);
+
+// pgr3-nx (2026-12-02, the per-draw batch's #119, pgr3_fills_off_thread): guest reads the render thread handed to
+// another thread (the kick's vertex conversions, on the ring cleaner), numbered from 1 in the order handed. A fence
+// completion queued after such a hand-over is written only once those reads are done (the game may rewrite what they
+// read once it sees the fence), and Drain waits for them too. NoteDeferredReads: the render thread, after handing over
+// 'seq'; DeferredReadsDone: any thread, once every read up to 'seq' is done.
+void NoteDeferredReads(uint64_t seq);
+void DeferredReadsDone(uint64_t seq);
 
 // Waits up to 'timeout' for the render thread to complete another fence or
 // reach another callback. Returns false when it is not running (nothing would

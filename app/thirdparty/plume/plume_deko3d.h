@@ -237,6 +237,10 @@ namespace plume {
         uint32_t uboMask = 0;
         uint32_t ssboMask = 0;
         bool textures = false;
+        // Port 776 (edge_of_time_nx): it makes texture handles itself (the banjo-dk line's tex=1) and reads the shared
+        // constants: which images it samples is not known here (a game shader's; the renderer's own take their ids from
+        // the push constants). Not one whose tex=1 is only for bound multisampled textures (msb=).
+        bool texturesUnknown = false;
         // Bound textures (the game shaders' texb): binding k's handle is made from two words of the shared constants
         // (UBO binding 2): the texture word's low 20 bits and the sampler word's high 12 (SamplerNone: sampler 0).
         // vivapinata-nx (2026-11-03): samplerVariant, added to the sampler's part of the handle: a fetch that names its own
@@ -403,6 +407,7 @@ namespace plume {
         bool valid = false;
         bool boundTextures = false;
         bool textures = false;
+        bool texturesUnknown = false;  // port 776: Deko3DShaderUsage::texturesUnknown of any stage
         bool usesBlendConstant = false;
         bool stencilEnabled = false;
         // sasrt-nx (2026-11-08, Deko3DOptions::preciseDepthResolve): a draw with it may write the depth target (depth
@@ -468,6 +473,7 @@ namespace plume {
     struct Deko3DComputePipeline : Deko3DPipeline {
         const DkShader *shader = nullptr;
         bool valid = false;
+        bool textures = false, texturesUnknown = false;  // port 776 (as Deko3DGraphicsPipeline's)
         uint32_t uboMask = 0, ssboMask = 0;
         ~Deko3DComputePipeline() { Deko3DBeforeDestroy(7); }  // banjo-nx (2026-11-21)
     };
@@ -666,6 +672,11 @@ namespace plume {
         void copyTexture(const RenderTexture *dstTexture, const RenderTexture *srcTexture) override;
         void resolveTexture(const RenderTexture *dstTexture, const RenderTexture *srcTexture) override;
         void resolveTextureRegion(const RenderTexture *dstTexture, uint32_t dstX, uint32_t dstY, const RenderTexture *srcTexture, const RenderRect *srcRect, RenderResolveMode resolveMode) override;
+        // pgr4-nx (2026-12-11): the 2D engine's scaled blit of src's (0, 0, srcW, srcH) onto dst's (0, 0, dstW, dstH),
+        // filtered linearly or by the nearest texel (Deko3DBlitScaled).
+        void blitScaled(const RenderTexture *dst, const RenderTexture *src, uint32_t srcW, uint32_t srcH, uint32_t dstW, uint32_t dstH, bool linear);
+        // pgr4-nx (2026-12-11): resolveTexture into one layer of dst (Deko3DResolveLayer).
+        void resolveTextureLayer(const RenderTexture *dst, uint32_t layer, const RenderTexture *src);
         void buildBottomLevelAS(const RenderAccelerationStructure *dstAccelerationStructure, RenderBufferReference scratchBuffer, const RenderBottomLevelASBuildInfo &buildInfo) override;
         void buildTopLevelAS(const RenderAccelerationStructure *dstAccelerationStructure, RenderBufferReference scratchBuffer, RenderBufferReference instancesBuffer, const RenderTopLevelASBuildInfo &buildInfo) override;
         void discardTexture(const RenderTexture *texture) override;
@@ -757,6 +768,12 @@ namespace plume {
         // the current epoch; every bound one again (after a drop: later draws sample them still).
         void markSampled(uint32_t id);
         void markBoundSampled();
+        // Port 776 (edge_of_time_nx; Deko3DOptions::bindlessTracked): the images a draw or dispatch samples through
+        // handles its shader makes from the push constants (the renderer's own passes: resolves, scaling, the scan-out),
+        // marked as markSampled does: every push word that is an image id in use. Unknown ids: the whole epoch is marked
+        // (bindlessWaitEpoch, bindlessDropEpoch). pushWords: the graphics push constants as last set (256 bytes).
+        void noteBindless(const uint32_t *words, uint32_t count, bool unknown);
+        uint32_t pushWords[64] = {};
         void markTargetsWritten();  // sasrt-nx (2026-11-08, trackedReadWait): the bound framebuffer's textures
         uint32_t extraFragTex[8] = {};  // Deko3DBindFragmentTextures' ids (not in boundTex)
         uint32_t extraFragTexCount = 0;
@@ -859,6 +876,11 @@ namespace plume {
         };
         std::vector<CachedBlock> targetCache;
         uint64_t targetCacheBytes = 0;
+        // Port 699 (Street12-NX; Deko3DTargetPeakSizes; heapMutex): the largest set of dedicated targets alive at once
+        std::vector<uint32_t> targetPeak;
+        uint64_t targetPeakBytes = 0;
+        bool targetPeakNew = false;
+        void preloadTargets(std::vector<uint32_t> sizes, uint64_t maxBytes);
         // blur-nx (2026-11-18, for 1 % lows, every port; Deko3DSetImageSpareChunk): a thread that makes the image heap's
         // next shared chunk ahead, so a texture that finds no room takes a ready chunk instead of making a 32 MB block
         // where it is (20-38 ms on Blur's console, 4-5 times a race, on the thread creating the texture with heapMutex
@@ -1171,6 +1193,8 @@ namespace plume {
     uint64_t Deko3DBufferWaits(const RenderCommandList *commandList);
     // sasrt-nx (2026-11-08, Deko3DOptions::trackedImageInvalidate): the texture-cache drop epoch (plume_deko3d_commands.cpp).
     extern std::atomic<uint64_t> g_deko3dTexDropEpoch;
+    // Port 776: the epochs in which a draw sampled images it could not name (0: none so far).
+    extern std::atomic<uint64_t> g_deko3dBindlessWaitEpoch, g_deko3dBindlessDropEpoch;
     extern std::atomic<uint64_t> g_deko3dWaitEpoch;  // sasrt-nx (2026-11-08, Deko3DOptions::trackedTargetWait)
     // sasrt-nx (2026-11-08, the second GPU round): a wait for the 3D engine (merged with the pending barrier like any
     // other) that drops only the caches its reader reads through: DkInvalidateFlags_Image (the texture cache, which the
@@ -1200,10 +1224,21 @@ namespace plume {
     // texture words are those of its last run (default true); and the 64-byte lines of the CPU copy of the shared
     // constants (Deko3DSetSharedWords) the renderer changed (bit i = line i).
     void Deko3DSetTextureSkip(bool on);
+    // pgr4-nx (2026-12-10, core 3's host threads; A/B 602): bindTextures asks for each newly bound texture's object (its
+    // epochs, which the marking writes) as soon as its handle is known (the stage sets it at each command run).
+    void Deko3DSetMarkPrefetch(bool on);
+    // pgr4-nx (2026-12-11, the upscale, renut's banjo_renut_upscale_filter 4): Deko3DCommandList::blitScaled on 'cmd'.
+    void Deko3DBlitScaled(RenderCommandList *cmd, const RenderTexture *dst, const RenderTexture *src, uint32_t srcW, uint32_t srcH,
+                          uint32_t dstW, uint32_t dstH, bool linear);
+    // pgr4-nx (2026-12-11, MSAA resolves): Deko3DCommandList::resolveTextureLayer on 'cmd': a whole resolve of src into
+    // one layer of dst (a cube face), as resolveTexture into layer 0.
+    void Deko3DResolveLayer(RenderCommandList *cmd, const RenderTexture *dst, uint32_t layer, const RenderTexture *src);
     void Deko3DSharedLinesWritten(RenderCommandList *commandList, uint32_t lines);
     // katamari-nx (2026-10-30): fragment-stage textures bound by descriptor slot (sampler 0), bindings first.., for a
     // host pipeline whose shader declares them bound (tools/deko3d_glsl.py: host shaders' multisampled textures,
     // dk_ms_b<k>); the stage's tracked handles are forgotten, so the next pipeline with bound textures binds its own.
+    // pgr4-nx (2026-12-11): a slot's bits 20 up are its sampler's descriptor slot (0: the linear clamp one, as before):
+    // the utility shaders tools/deko3d_host_shader.py --bound makes bound (dk_b0..dk_b2) take their push's sampler.
     bool Deko3DBindFragmentTextures(RenderCommandList *commandList, uint32_t first, const uint32_t *slots, uint32_t count);
     bool Deko3DPushUniformSlow(RenderCommandList *commandList, uint64_t address, uint32_t uboSize, uint32_t offset,
                                const void *data, uint32_t size);
@@ -1326,6 +1361,15 @@ namespace plume {
     // fable2-nx (2026-11-17): retired images reused by new textures of the same layout, up to this many MB kept (0: off).
     void Deko3DSetImagePoolMb(uint32_t mb);
     uint64_t Deko3DReleaseEmptyImageChunks();
+    // Port 699 (Street12-NX v0.91.0, 2026-12-05; GPL-3.0): the match start's stutter (~30 dedicated target blocks made in its first
+    // frames, 20-80 ms each on the console, on the render thread with the image heap's lock held). Deko3DTrackTargetPeak(true)
+    // notes the largest set of dedicated targets alive at once (off: nothing is noted); Deko3DTargetPeakSizes gives its sizes
+    // when it grew since the last call (the application keeps them); Deko3DPreloadTargetBlocks makes those blocks ahead on a
+    // background thread at the next start, into the target block cache (its cap, and at most maxBytes; none while the heap's
+    // room is short), so a first match takes them as later ones did. False: no device yet (the sizes are kept).
+    void Deko3DTrackTargetPeak(bool on);
+    bool Deko3DTargetPeakSizes(std::vector<uint32_t> &sizes, uint64_t &bytes);
+    bool Deko3DPreloadTargetBlocks(std::vector<uint32_t> &sizes, uint64_t maxBytes);
     // sasrt-nx (2026-11-11, the stutter hunt: a dynamic-resolution step made ~33 dedicated blocks in one frame, ~2.5 ms
     // each, and destroyed the old ones two frames later): an emptied dedicated target's block stays, up to this many
     // MB in all, for the next target of its size or up to an eighth smaller; given back with the empty image chunks
@@ -1411,6 +1455,9 @@ namespace plume {
         // decompresses a compressed one at every present (a full-screen pass), and the scan-out writes every pixel of a
         // game frame, which compresses no better. The same pixels either way.
         bool swapchainCompression = true;
+        // Port 750 (blacklight_reswitch, 2026-12-05): the compute jobs the queue keeps room for (DkQueueMaker::
+        // maxConcurrentComputeJobs); 0: deko3d's own default, 128.
+        uint32_t maxComputeJobs = 0;
         // ssasr-nx (2026-12-01): the swapchain's images also usable as storage images (a compute scan-out writes them).
         bool swapchainLoadStore = false;
         bool depthCompression = false;
@@ -1616,6 +1663,19 @@ namespace plume {
         // sasrt-nx (2026-11-08, sasrt_gpu_read_wait_tracked): a move into a read layout waits only for a texture written
         // since the last fragment wait (Deko3DTexture::writtenWaitEpoch) or one whose cache drop is due.
         bool trackedReadWait = false;
+        // Port 776 (2026-12-14, from edge_of_time_nx 1.0.0, github.com/boraeskicioglu/edge_of_time_nx, GPL-3.0-or-later;
+        // eot_deko3d_bindless_tracked): the three above also know the images that the renderer's own passes sample through
+        // handles made from the push constants. Before, only bound textures were marked: a pass's source drawn into again
+        // could skip the wait for the pass, and one read again could skip dropping its old lines from the texture cache.
+        bool bindlessTracked = true;
+        // Port 774 (2026-12-14, from edge_of_time_nx 1.0.0, which has it from StevensND/nfsmw-nx; eot_deko3d_command_slack):
+        // 256 bytes at the end of each block of command memory that deko3d is not told about. deko3d 0.5.0's
+        // dkCmdBufBindVtxBuffers reserves 5 words a stream and writes 6: a bind that met the end of a block wrote up to 60
+        // bytes past it, into other memory, and the GPU was told to run them.
+        bool commandSlack = true;
+        // Port 777 (2026-12-14, from edge_of_time_nx 1.0.0; eot_deko3d_emptied_slot_size): an image id that is emptied has
+        // the size 0, as a texture query of it returns; before, the size of the texture that was there stayed.
+        bool emptiedSlotSize = true;
         // sasrt-nx (2026-11-08, sasrt_deko3d_diag_barriers): count the barriers emitted by their causes
         // (Deko3DStats::barrierWhy, Deko3DBarrierWhy). A diagnostic: one array add per barrier.
         bool diagBarriers = false;

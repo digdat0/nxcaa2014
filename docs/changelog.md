@@ -786,3 +786,183 @@ Ports 1-43 are the first round: the universal fixes of the other ports' renderer
   a delta chunk's one field from a table, the GPU profile's kept targets, the give-back list on its own line; one key
   for the seven keeps that came without one (renut_draw_round3_keeps); the measured-slower items off; pgr4-nx's own
   compare-and-swap card fix not taken (the base's port 655 already fixes it, for the Switch only).
+- Ports 663-669 (game-code batch 1: 100 small universal ideas for the game code, docs/game-code-ideas.md; every one
+  exact, keyed and tested, checked by the PC verify and poison runs): the whole-program liveness gains the CR fields,
+  CTR and XER's carry bit, a checked indirect-call assumption for every volatile register and precise imports, hooks
+  and traps; the machine copies take more callees (indirect calls, imports, pure hooks, MMIO, calls back into the
+  root, busy members inlined) and hand over, reload and write back only what can differ from the context and is read;
+  store-card runs reach across members, generated functions and the imports that cannot synchronise; promotions,
+  layout and the copy lists come from the PGO run and PC censuses. Each function a copy header emits is held to
+  24,000 inlined lines (2026-12-11: nested members inlined at every call site had made one copy 176,492 lines and
+  the Switch build hours long; `RENUT_LOCALIZE_INLINED_CAP`). On the console (2026-12-11, against the NRO before
+  the batch, ports 670-708 in): frame rate +1.3 %, the main thread -1 to +1 % a frame in the demos, but the
+  thread that runs the game's draw and job work +12 %: no net gain yet (docs/game-code-ideas.md).
+- Ports 670-689 (blacklight_reswitch, internally prototype-nx, read at 30548e2e; its changes to the base at port 390/391,
+  each behind a key, audited and hardened; provisional numbers): a plain dcbz clears the whole 128-byte line (with
+  tools/dcbz128.py for code generated before), an opt-in context copy across setjmp / longjmp (redundant here, off), simde_mm_vslo / vsro as
+  one table lookup on AArch64, zero-timeout waits that keep the open draw run, a bounded spin before a condition's
+  mutex, a prefetch of the dirty float constant groups, the stall watchdog's critical-section and last-release notes
+  (and a census of blocking waits, off), a retry and a libnx fallback when a helper thread cannot be made, optional
+  early physical blocks, boot marks on the card (off), a cached build timestamp, post_codegen step times, an NEON
+  vpkd3d128 type-2 pack for the copies (tools/pack2101010_neon.py), the `b target` thunks codegen missed
+  (tools/branch_thunks.py), a `replaced` option for localized.txt, a deko3d fence stall log. Off: the submit worker's
+  spin, the display sync's multi-refresh no-late-snap, `precise` vertex positions, early physical blocks, boot marks,
+  the wait census, uam's rectangle-list clip define. Not taken: LSFG frame generation, the game-specific D3D hooks and
+  device offsets, its defaults flips, merge_split_stores.py (see PEER_PORT_REPORT.md).
+- Ports 690-703 (Street12-NX v0.91.0's Source.zip, GPL-3.0, a rebase of FIFA Street on base b724b9f66: its general work,
+  taken as a peer round, every behaviour change on a key, the ones not exact or that could change another game's picture
+  off): a game's dispatch tables moved when they would run into another module's image (690), a game's other modules linked
+  into the NRO (691), every exact post-codegen step on a module's own image (692), a game file served from another host
+  file (693), controller pairing by console mode (694, off), the taps between two reads latched (695, off), the contained
+  fetch copies' phase key (696), the 30 fps present cadence (697, off), the frame limiter's spin hint (698, off), render
+  target blocks made ahead from the last peak (699, off), the game menu's shared fonts key (700), the PGO dump thread as a
+  libnx thread (701), the texture replacement's placement fixes (702), a failed hand-over draw-out kept pending (703, off).
+  Its suffix reuse of fetch copies, record heap cap, uam patches, DKSH cache items and many kernel / audio / heap items are
+  the base's already (ports 474, 521-525, 535, 570, 558...); its Direct3D layout for XDK 2.0.20764, hooks, glyph and prompt
+  system, locale, legal notice, tomls and installer are FIFA Street's own (see PEER_PORT_REPORT.md).
+- Ports 704-708 (pgr4-nx's fourth render-thread round, commits cfa5e566..cef59639, every change exact, measured on
+  the console by the balanced in-run A/B; PGR4's line bench 28.05 to ~25 ms busy a frame): the render thread's hot
+  code pinned in the A57's instruction cache (RENUT_PIN_HOT_CODE, OFF for now at the user's word;
+  tools/switch/renut_switch.ld planned by tools/switch/pin_plan.py, slots with a quarter's room, re-sized from a
+  game's own build before it is turned on); the A/B's set-index and order biases taken out (renut_ab_balance); the per-draw commands inline,
+  the zero stream once a list, bigger texture memo and mesh object tables, the bound state reset in place, captures
+  given back 128 at a time, the give-back read-only (520) now on, the fast path's early prefetches left to
+  FillTextures; the inlining pass, part 2; 569, 575, 580 and 584 off (measured slower).
+- Port 709 (game-code batch 1's console fix): batch 1 made the thread that runs Beautiful Katamari's draw and job
+  work 12-13 % slower a frame; its closure growth (ideas 98, 142, 127) is off by default and idea 70's card mark
+  inline again (CMake RENUT_CARD_MARK_OUTLINE, OFF). On the console that thread then took 14-18 % less a frame than
+  with them, the main thread 4-6 % less, the frame rate +2-3 %; against the build before batch 1 the main thread
+  -3 to -5 % and that thread -4 to -8 %.
+- Ports 710-714 (pgr4-nx's hand-off 5, commits cef59639..8487ca7c, every change exact, measured on the console by
+  the balanced in-run A/B; PGR4's main thread host code ~11.2 -> ~7.5 ms a frame, core 3's host threads -30 %): the
+  per-draw and per-setter switches gathered on hot lines (606, 609-611), the setters' headers asked for a call ahead
+  (598), marked chunks taken blind (596), SetTexture's words as one group (607), the delta buffer not prefetched
+  (594), acquire loads made plain; core 3: the stage's peek lead (599, 603) and texture prefetch (602), and the XMO
+  (Opus) PCM store in sdk/src/audio/xma_context.cpp (decoded packets kept: any XMO title); 593's learning of
+  unmarked chunks merged off (port 594's rule; ssasr_renut_host50_always_compare names a game's), 597, 601, 604/605
+  and 612 off (no gain); the A/B lines' main and stage thread figures; BANJO_SWITCH_DIAG_CENSUS_RENDERER.
+  Here: built for the Switch and the PC (pgr4-nx had built the Switch only); the PC run with the fast draws' verify
+  94,261 draws checked, 0 differ; Ryujinx with the deltas', fast draws' and XMO store's verifies on: 60 fps, the
+  delta layout guard's every change marked, the fast draws' pipeline-cache lines as in earlier verify runs.
+- Port 715: the SDK's developer windows on L+R and the D-pad, and L+R+ZL's GPU A/B lap, off by default (the user):
+  a player opens only the game menu (A+B+X+Y+L+R) and, on L+R+ZR, the system's controller applet.
+- Port 716: the porting and rebasing prompts make game-code batch 1's per-game data (the counted run, the
+  promotions refill and no-cache list, the lists from a console PGO run) and keep Katamari's out;
+  tools/indirect_promotions.py --merge; tools/ult_port_sync.py skips Katamari's census lists.
+- Ports 717-722 (FNV-NX v1.1, CypherNoodle/FNV-NX 6b932cf, audited and hardened): the game no longer freezes for
+  good when the Switch keyboard opens (no presents while the applet has the display); no swap chain rebuild for a
+  window notice on deko3d; dynamic resolution starts again after it was off and at a change of mode; one barrier
+  before a resolve's host mip copies; STFS read guards; the DKSH variant tool keys GLSL by its bytes. Each with its
+  key (on) where there is something to switch. LSFG, FSR 1, BOLT and FNV's own file and menu work left out.
+- Port 723: docs/xdk-versions.md, the page the porting prompt points at: the XDK build of 35 ported games and the
+  XDK library functions our ports have hand-written natives for, by build.
+- Ports 724-727 (upstream ReXGlue v0.14.0, audited): a physical heap's release, decommit and protect under one
+  hold of the locks (no failed allocation between them); XamTaskSchedule's real task handle and its close;
+  paths through the longest matching mount and link; on the Switch the suspend semaphore posted only for a
+  thread that waits on it. Each behind its key, on. Its GPU fixes are in the emulated renderer; two of them
+  name gaps in Renut (MIN/MAX blend factors, vertex fetches past a buffer), recorded, not ported yet.
+- Ports 728-731 (pgr4-nx's hand-off 6): FXAA and FSR 1 (Full and Lite) with the game menu's anti-aliasing and
+  upscaling rows; uam's packed half precision (patch 15); a multisampled resolve straight into a cube face; LSFG
+  frame generation (off by default; its cache made by the web installer from the player's own Lossless.dll) and
+  the frame cap in steps of 5. Every new choice is in the game menu, in the twelve languages.
+- Port 732: LSFG's shader cache read from sdmc:/config/lsfg first (one copy for every port and emulator; the
+  user and naga), the port's own folder after it; the web installer writes it there.
+- Port 733: the shared cache under sdmc:/config/lsfg/Cache/Deko3D/{Performance,Quality} (naga's layout: Cemu-nx
+  keeps the Switch 2 shaders beside it in Cache/Drako3D); the web installer writes there.
+- Ports 734-735 (ds2-nx 0.0.6 / 0.0.7): an after-frame hook on the audio worker and a guest-wait observer for a
+  port's own audio fixes (ds2-nx's FMOD crackle fix uses them), and the game region from the chosen language (off).
+- Port 736: the porting and rebasing prompts: a game below its target frame rate on the console gets hand-written
+  natives until at least 10 % of its limiting game thread's console CPU time is in them.
+- Port 737: LLVM BOLT for the Switch (docs/bolt-switch.md): the RENUT_SWITCH_BOLT layout (off), a patched llvm-bolt,
+  BOLT's instrumentation with a Switch runtime and SD counter dumps, and the dumps to BOLT's .fdata on the PC.
+  On the console (Katamari, plain build): main game thread -8 %, second game thread -17 %, fps +2-4 %.
+  Over PGO + LTO with every function profiled: main game thread -0.3 %, render thread -4.6 %: ship PGO + LTO.
+- Port 738 (pgr4-nx): the SDK's exception entry right after crt0 (`.text.unlikely.rex_exception_entry`) and out by
+  an inline `svc 0x28`: in a binary over 128 MB a linker veneer in front of it overwrote x16 on every handled exception.
+- Port 739 (Project G.E.C.K.): a machine copy's tail call keeps the guest stack pointer. Game-code batch 1 could
+  leave it lowered, which crashed Fallout 3 at boot, when post_codegen.py ran twice on one tree. A port at ports
+  663-738 makes its copies again.
+- Port 740 (Project G.E.C.K.): the upscaler's shaders are made whichever pass runs first (a black picture before).
+- Port 741 (blacklight_reswitch): frame caps of 35, 40, 45, 50 and 55 run at that rate on the Switch; they ran at 30
+  or 60.
+- Port 742 (blacklight_reswitch): frame generation's 25 x2 and 20 x2 with a frame less of latency.
+- Ports 743-745: a generic pipeline kept 250 ms while its own is built (Project G.E.C.K.); no heap walk every five
+  minutes, and the 10 s report can be turned off (blacklight_reswitch); longer submit runs as a build option.
+- Ports 746-748: single Renut hooks switched off by key in a diagnostic build (Project G.E.C.K.); three tools that
+  stopped a new port (N_PLUS-NX, Project G.E.C.K.); the hook table of XDK 2.0.6274 (N_PLUS-NX) and smaller items.
+- Port 749: BOLT in the porting and rebasing prompts, after PGO + LTO.
+- Port 750 (blacklight_reswitch): LSFG gets room for its compute jobs on the GPU queue (too few hung blacklight's
+  console at the first generated frames), and 30 x2 has the lower latency too.
+- Port 751 (Project G.E.C.K.): a port can list pixel shaders whose depth is tested before they run in draws that
+  write depth (none listed in the base).
+- Port 752 (Project G.E.C.K.): multisampled colour resolves drawn instead of made by the 2D engine (off), with a check
+  that compares the two.
+- Port 753 (pgr4-nx and the base): a PGO profile fits only sources at the path it was trained at; elsewhere GCC dropped
+  most of it without a word. The configure stops on that now, one tool counts what a build lost and another gives a
+  second PC the first one's drive letter.
+- Port 754: natives/, every port's hand-written natives (281 of 29 games), with tools/natives_find.py to list the ones a
+  new game's code can use. Both prompts take from it before any new native is written.
+- Port 755 (game-code batch 3, part 1): cheaper store cards, dot products, unaligned vectors, interlocked loops, inlined string
+  loops and stores that change nothing. Beautiful Katamari on the console: 7 % less CPU time on the main thread and over
+  all threads. Take it with a code generation.
+- Port 756 (game-code batch 3, part 2): the memory predictor. A game's data is fetched before it asks, by rules a search finds on
+  the PC: with port 755 Katamari's main thread takes 28 % less CPU time (about 4 points of it its own hand natives), all threads
+  17 %. Each game needs its own rules (docs/memory-predictor.md); the base's two rules files are Katamari's.
+- Port 757: `rr6_frames_ahead = 2` is taken; it was offered but refused. The default stays 1.
+- Ports 758-762 (NFSMW-Renut, StevensND's hand-off): 758, off by default, a heavy game thread shares the fourth core
+  (`switch_thread_cores` takes "NAME=0xF@3") and Status Monitor's number keeps moving beside it (`switch_overlay_own_thread`); 759 marked deltas stay on past eight unmarked chunks, and a delta
+  without marks carries changed constants only; 760 the interval memo rests where it answers nothing; 761 a 64x64 resolve
+  is read back, games without command buffers, LSFG without the menu; 762 post_codegen warns over code that other versions
+  of its steps processed.
+- Port 763 (pgr4-nx): the memory predictor follows arrays of offsets that a base is added to (`rel`), and its search can look for an
+  earlier place to ask in any function (`--earlier N`). PGR4's rules made with both: audio thread -5.8 %, main thread -1.9 %.
+- Port 764 (game-code batch 4, the generated code): 16 % less game code for the same work (stack addresses, card marks, indirect calls, text
+  loops, tiny calls). Take it with a code generation.
+- Port 765 (game-code batch 4, the runtime): a game's semaphore polls and releases answered at the import, and the runtime's 700 busiest
+  variables side by side. Both ports on the console, Beautiful Katamari: draw thread -9 %, main thread -5 %, all threads -6 % CPU time.
+- Port 766: release builds (LTO) link again; they stopped at `undefined reference to rex_quiet_base` since port 764.
+- Ports 767-770 (upstream ReXGlue v0.15.0): 767 XMA sounds that start in the middle of their buffer, or whose offset is past its end;
+  768 a switch's number of cases is exact (`codegen_switch_bound_straight_line`, on now; every switch of 17 games compared); 769 the
+  jump table reader; 770 the command ring tells the game its position before it waits. 768 and 769 take effect at the next code
+  generation.
+- Ports 772-773 (from pgr3-nx): a warning when a game links D3DVertexDeclaration_GetDeclaration and the port has not bound its hook (wrong
+  vertex layouts: PGR3's striped car lights; PGR4 has it unbound too), and tools/tiny_calls.py leaves out functions that name an inline leaf.
+- Port 771 (game-code batch 5): store checks in a straight line and four smaller ideas. Beautiful Katamari at the console's normal clocks,
+  plain builds: main thread -5.4 %, draw thread -6 %, all threads -3 % CPU time; about half of it to expect in a trained release.
+  `tools/console_scenes.py` compares builds over whole scenes, to a third of a per cent.
+- Ports 774-777 (from edge_of_time_nx, the Switch port of Spider-Man: Edge of Time): 774 a vertex buffer bind of deko3d's that could write
+  past the command memory (a rare GPU fault); 775 the game's sound calls and the decoder change only their own fields of a sound (changes
+  got lost before); 776 the skipped GPU waits know the images the renderer's own passes read; 777 an emptied slot's size, and the exit. All on,
+  each with a key (777's exit part has none).
+- Port 778 (game-code batch 6): the guest registers' place fixed in x27 for all game code, vector stack slots addressed directly, and no more
+  registers handed over that the last call destroyed. Beautiful Katamari's main thread -1.1 %. Host code of a port that calls the game through a
+  PPCFunc pointer has to go through `rex::ppc::CallGuest` now (a build with RENUT_FIXED_CTX_CHECK finds the ones that do not, while the game runs).
+- Port 779, the trail: the memory predictor learns a game's order by itself. The game's threads write down where they are, and a helper thread on
+  a free core fetches what came next the last time round. Beautiful Katamari's main thread -4.9 % on top of its own rules, at normal clocks.
+  A port needs its list of loads (`tools/trail_tune.py`, a recording or just the recorder's live list): docs/memory-predictor.md. A game without one
+  gets no helper. `tools/prefetch_ahead.py --retune` gave two rules of one kind at one load the same numbers: fixed.
+- Ports 780-785 (from pgr3-nx: its render-thread speed-ups, all on): 780 a kick's vertex conversions and fetch copies on another core
+  (render thread -4.8 % and -3.0 % in PGR3); 782 the draw runs follow the thread that draws (-3.3 %: they had never run there; look for "0 runs
+  of 0 draws" in your 10 s line); 783 prefetches into the L2 and no needless viewport calls (-1.7 %); 784 a framebuffer made again no longer
+  makes the render thread wait; 785 a deeper capture pool. Port 781, found while checking them: a submit could go to the GPU before its memory
+  was clean when two threads waited for the ring cleaner together. Rare, in every port since the command stage.
+  782 also closes a hole of port 650's draw runs: an item another thread pushed while a run was being opened could be overtaken by later
+  draws (1 in 240,000 under load). Both have a test that runs the program's own code with several threads.
+- Port 786 (game-code batch 7): the main thread's hottest loops. A loop that clears flags costs a third less, words read back from a vector on the
+  stack no longer wait for the cache, and vectors put together from two or three stored words do not either. `tools/prefetch_price.py` says what a
+  game's prefetches cost it on the console (Beautiful Katamari's main thread: 6.9 % of its time), and the rule search charges for them now.
+- Port 787, fans: the memory predictor's helper fetches whole objects. The game's thread writes down which object it is at, and the helper asks for the
+  listed places of the ones that come next; before, the game's own thread asked for them and stood waiting at its prefetches. Beautiful Katamari's thread
+  makes a third of the prefetches it made. `tools/trail_tune.py --fans 3` finds a game's fans.
+- Port 788 (found by pgr3-nx), **take it with port 778**: `rex::ppc::GuestToHostFunction` entered the game without its registers in x27. A game that uses
+  Direct3D's InsertCallback crashed in its first frames on the Switch; Beautiful Katamari does not use it. `tools/fixed_ctx_check.py --leave-out` passes
+  over a second program in the same executable.
+- Port 789 (found by pgr3-nx), **take it with port 778 and make the game's code again**: on the Switch a few floats came out of a vector stored long before
+  instead of the stack (PGR3's car fell through its track; 7 of Beautiful Katamari's 702 places were wrong). The check build that should have seen
+  it, RENUT_LATE_FORMS_CHECK, compared nothing on the PC: it does now, in PC and Switch builds, and says how many values it compared. A run of it made
+  before this port proves nothing about RENUT_STACK_VECTORS.
+- Port 790: the memory predictor as the console wants it. The fans of port 787 are out of Beautiful Katamari's list: they made its main thread 11.7 %
+  slower, where the model had said 2.6 % faster. With the list before them the main thread is 9.3 % faster than at port 773 (two runs each, normal clocks).
+  The helper takes less of its core: two threads followed instead of three, half as many wake-ups, and its own table fetched early (18 % of a core -> 16 % timed with the first two; the third not timed yet). The model's price
+  of a prefetch is back to what it was before port 786: **rules searched with a base between 786 and 789 should be searched again**, and no list goes into a
+  release that the console has not timed.

@@ -118,6 +118,7 @@ namespace plume {
     static constexpr uint32_t TexSizeUboSlot = 3;  // banjo-nx (2026-10-19, txq)
     static constexpr uint32_t AddressWindowSlot = 15;
     static constexpr uint32_t CommandBlockSize = 1u << 20;
+    static constexpr uint32_t CommandBlockSlack = 256;  // port 774 (Deko3DOptions::commandSlack); 60 bytes are needed
     static constexpr uint32_t TransientBlockSize = 256u << 10;
     static const DkStage GraphicsStages[3] = {DkStage_Vertex, DkStage_Geometry, DkStage_Fragment};
     // Debug builds: the first operations of each kind, logged (what the frame is made of).
@@ -162,7 +163,10 @@ namespace plume {
     static bool g_cachedCommandsBad = false;
 
     void Deko3DCommandList::addMemory(size_t minimum) {
-        const uint32_t want = alignUp(uint32_t(std::max<size_t>(minimum, CommandBlockSize)), DK_MEMBLOCK_ALIGNMENT);
+        // Port 774 (edge_of_time_nx, nfsmw-nx; Deko3DOptions::commandSlack): deko3d is told 256 bytes less than a block
+        // holds, for the words its vertex buffer bind writes past what it reserved.
+        const uint32_t slack = Deko3DGetOptions().commandSlack ? CommandBlockSlack : 0;
+        const uint32_t want = alignUp(uint32_t(std::max<size_t>(minimum + slack, CommandBlockSize)), DK_MEMBLOCK_ALIGNMENT);
         if (cachedList) {
             if (cachedChunk)
                 cachedWritten.push_back({cachedChunk, Deko3DCmdPos(cmd)});  // the block deko3d leaves, as written
@@ -177,7 +181,7 @@ namespace plume {
                 GetDeko3DStats().commandBytes += want;
             }
             DkMemBlock block = memoryCached[memoryCachedUsed].first;
-            dkCmdBufAddMemory(cmd, block, 0, memoryCached[memoryCachedUsed].second);
+            dkCmdBufAddMemory(cmd, block, 0, memoryCached[memoryCachedUsed].second - slack);
             memoryCachedUsed++;
             cachedChunk = static_cast<uint8_t *>(dkMemBlockGetCpuAddr(block));
             if (Deko3DCmdPos(cmd) == cachedChunk)
@@ -201,7 +205,7 @@ namespace plume {
             memory.push_back({block, want});
             GetDeko3DStats().commandBytes += want;
         }
-        dkCmdBufAddMemory(cmd, memory[memoryUsed].first, 0, memory[memoryUsed].second);
+        dkCmdBufAddMemory(cmd, memory[memoryUsed].first, 0, memory[memoryUsed].second - slack);
         memoryUsed++;
     }
 
@@ -484,7 +488,7 @@ namespace plume {
             bufferBarriersCount == 0 && textureBarriersCount > 0 &&
             !(stages & (RenderBarrierStage::COPY | RenderBarrierStage::COMPUTE))) {
             const uint64_t now = g_deko3dWaitEpoch.load(std::memory_order_relaxed);
-            bool unused = true;
+            bool unused = g_deko3dBindlessWaitEpoch.load(std::memory_order_relaxed) != now;  // port 776
             for (uint32_t i = 0; i < textureBarriersCount && unused; i++) {
                 const RenderTextureLayout l = textureBarriers[i].layout;
                 const Deko3DTexture *t = static_cast<const Deko3DTexture *>(textureBarriers[i].texture);
@@ -545,7 +549,9 @@ namespace plume {
                 // drop can have lines in the cache.
                 const Deko3DTexture *t = static_cast<const Deko3DTexture *>(textureBarriers[i].texture);
                 const bool drop = !Deko3DGetOptions().trackedImageInvalidate || !t ||
-                                  t->sampledEpoch == g_deko3dTexDropEpoch.load(std::memory_order_relaxed);
+                                  t->sampledEpoch == g_deko3dTexDropEpoch.load(std::memory_order_relaxed) ||
+                                  g_deko3dBindlessDropEpoch.load(std::memory_order_relaxed) ==
+                                      g_deko3dTexDropEpoch.load(std::memory_order_relaxed);  // port 776
                 if (drop)
                     invalidate |= DkInvalidateFlags_Image;
                 else
@@ -729,6 +735,11 @@ namespace plume {
             Deko3DTraceToken("X");
         dispatchSinceIdle = true;  // sasrt-nx (2026-11-08, leanBarrierSkip)
         workSinceFragmentWait = true;  // sasrt-nx (2026-11-08, leanBarrierSkip)
+        if (computePipeline->textures) {  // port 776
+            uint32_t words[sizeof(computePush) / 4];
+            memcpy(words, computePush, sizeof(computePush));
+            noteBindless(words, computePushSize / 4, computePipeline->texturesUnknown);
+        }
         dkCmdBufDispatchCompute(cmd, x, y, z);
     }
 
@@ -776,6 +787,21 @@ namespace plume {
         g_texSkip = on;
     }
 
+    static bool g_markPrefetch = true;  // pgr4-nx (2026-12-10, A/B 602): Deko3DSetMarkPrefetch
+
+    void Deko3DBlitScaled(RenderCommandList *cmd, const RenderTexture *dst, const RenderTexture *src, uint32_t srcW, uint32_t srcH,
+                          uint32_t dstW, uint32_t dstH, bool linear) {
+        static_cast<Deko3DCommandList *>(cmd)->blitScaled(dst, src, srcW, srcH, dstW, dstH, linear);
+    }
+
+    void Deko3DResolveLayer(RenderCommandList *cmd, const RenderTexture *dst, uint32_t layer, const RenderTexture *src) {
+        static_cast<Deko3DCommandList *>(cmd)->resolveTextureLayer(dst, layer, src);
+    }
+
+    void Deko3DSetMarkPrefetch(bool on) {
+        g_markPrefetch = on;
+    }
+
     void Deko3DSharedLinesWritten(RenderCommandList *commandList, uint32_t lines) {
         if (commandList)
             static_cast<Deko3DCommandList *>(commandList)->texLinesWritten |= lines;
@@ -786,16 +812,40 @@ namespace plume {
     std::atomic<uint64_t> g_deko3dTexDropEpoch{1};
     // sasrt-nx (2026-11-08, Deko3DOptions::trackedTargetWait): the fragment waits (or stronger) recorded so far, + 1.
     std::atomic<uint64_t> g_deko3dWaitEpoch{1};
+    std::atomic<uint64_t> g_deko3dBindlessWaitEpoch{0}, g_deko3dBindlessDropEpoch{0};  // port 776
+
+    void Deko3DCommandList::noteBindless(const uint32_t *words, uint32_t count, bool unknown) {
+        if (!Deko3DGetOptions().bindlessTracked)
+            return;
+        if (unknown || !boundImageSetObj) {
+            g_deko3dBindlessWaitEpoch.store(g_deko3dWaitEpoch.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            g_deko3dBindlessDropEpoch.store(g_deko3dTexDropEpoch.load(std::memory_order_relaxed), std::memory_order_relaxed);
+            return;
+        }
+        // A word that is something else (a small number) marks an image that nobody sampled: a wait or a drop too many.
+        for (uint32_t k = 0; k < count; k++) {
+            if (words[k] < boundImageSetObj->imageTextures.size())
+                markSampled(words[k]);
+        }
+    }
 
     void Deko3DCommandList::markSampled(uint32_t id) {
         const Deko3DDescriptorSet *set = boundImageSetObj;
         if (set && id < set->imageTextures.size()) {
             if (const Deko3DTexture *t = set->imageTextures[id]) {
-                t->sampledEpoch = g_deko3dTexDropEpoch.load(std::memory_order_relaxed);
-                t->usedWaitEpoch = g_deko3dWaitEpoch.load(std::memory_order_relaxed);
+                // pgr4-nx (2026-12-10, core 3's host threads): each epoch written only when it is not that value already
+                // (the line stays clean when the texture was marked in this epoch already). The same values.
+                const uint64_t sampled = g_deko3dTexDropEpoch.load(std::memory_order_relaxed);
+                const uint64_t used = g_deko3dWaitEpoch.load(std::memory_order_relaxed);
+                if (t->sampledEpoch != sampled)
+                    t->sampledEpoch = sampled;
+                if (t->usedWaitEpoch != used)
+                    t->usedWaitEpoch = used;
                 if (const Deko3DTexture *of = t->aliasOf) {  // ssasr-nx (2026-11-28, Deko3DRowAlias): its memory's own
-                    of->sampledEpoch = t->sampledEpoch;
-                    of->usedWaitEpoch = t->usedWaitEpoch;
+                    if (of->sampledEpoch != sampled)
+                        of->sampledEpoch = sampled;
+                    if (of->usedWaitEpoch != used)
+                        of->usedWaitEpoch = used;
                 }
             }
         }
@@ -869,6 +919,15 @@ namespace plume {
                     memcpy(&sampler, words + b.samplerWord, 4);
                 handles[k] = (texture & 0xFFFFFu) | ((sampler & 0xFFF00000u) + b.samplerVariant);  // vivapinata-nx: the variant
                 same = same && handles[k] == boundTex[st][k];
+                // pgr4-nx (2026-12-10, A/B 602): a handle that changes is marked sampled below (markSampled: its texture's
+                // epochs, a line first touched there, one texture after another): its object asked for now, so those
+                // misses overlap each other and the size work in between. A hint only.
+                if (g_markPrefetch && handles[k] != boundTex[st][k] && boundImageSetObj) {
+                    const uint32_t id = handles[k] & 0xFFFFFu;
+                    if (id < boundImageSetObj->imageTextures.size())
+                        if (const Deko3DTexture *t = boundImageSetObj->imageTextures[id])
+                            __builtin_prefetch(&t->sampledEpoch, 1);
+                }
             }
             // banjo-nx (2026-10-19, GPU, txq): the sizes of the bindings the shader reads from the texture size
             // buffer (entry k for the pixel stage, 32 + k for the vertex stage), updated where they changed. Also when
@@ -1031,6 +1090,8 @@ namespace plume {
             dkCmdBufReplayCmds(cmd, &off, 1);
         }
         workSinceFragmentWait = true;  // sasrt-nx (2026-11-08, leanBarrierSkip)
+        if (graphicsPipeline->textures) [[unlikely]]  // port 776
+            noteBindless(pushWords, 64, graphicsPipeline->texturesUnknown);
         // sasrt-nx (2026-11-08, sasrt_gpu_export_list_topology): Deko3DSetNextPrimitive's, once
         const DkPrimitive drawPrim = nextPrimitive ? DkPrimitive(nextPrimitive - 1) : graphicsPipeline->primitive;
         nextPrimitive = 0;
@@ -1075,6 +1136,8 @@ namespace plume {
             dkCmdBufReplayCmds(cmd, &off, 1);
         }
         workSinceFragmentWait = true;  // sasrt-nx (2026-11-08, leanBarrierSkip)
+        if (graphicsPipeline->textures) [[unlikely]]  // port 776
+            noteBindless(pushWords, 64, graphicsPipeline->texturesUnknown);
         dkCmdBufDrawIndexed(cmd, prim, indexCount, instanceCount, startIndex, baseVertex, startInstance);
         if (discard) {
             const uint32_t on = (4u << 29) | (1u << 16) | (0u << 13) | 0x0DFu;
@@ -1432,6 +1495,8 @@ namespace plume {
         const uint32_t at = r.offset + offset;
         if (at + size > Deko3DDevice::PushSize)
             return;
+        if ((at & 3u) == 0)  // port 776: what the renderer's own passes take their images from
+            memcpy(reinterpret_cast<uint8_t *>(pushWords) + at, data, size);
         // Pipelined: draws before this one keep the old values (deko3d's push constants).
         dkCmdBufPushConstants(cmd, device->pushAddr, Deko3DDevice::PushSize, at, alignUp(size, 4), data);
     }
@@ -2211,6 +2276,26 @@ namespace plume {
         invalidateZcullAfterCopy(dt);
     }
 
+    // pgr4-nx (2026-12-11, the user: "work on reducing the MSAA ms resolves by as much as possible make sure pixel
+    // identical"): resolveTexture into one layer of dst (a cube's face, an array's layer): dkCmdBufResolveImage through a
+    // view of that layer, the resolve resolveTexture does into layer 0. Renut resolved such a face into a staging image
+    // and copied it in with the copy engine (Deko3DResolveLayer).
+    void Deko3DCommandList::resolveTextureLayer(const RenderTexture *dst, uint32_t layer, const RenderTexture *src) {
+        const Deko3DTexture *dt = static_cast<const Deko3DTexture *>(dst);
+        const Deko3DTexture *st = static_cast<const Deko3DTexture *>(src);
+        markUsed(dst);
+        markUsed(src);
+        if (!dt || !st || !dt->valid || !st->valid || layer >= std::max<uint32_t>(dt->desc.arraySize, 1u))
+            return;
+        DkImageView dv = subresourceView(dt, 0, layer);
+        DkImageView sv = st->defaultView();
+        flushBarriers();
+        GetDeko3DStats().copyResolve.store(GetDeko3DStats().copyResolve.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        workSinceFragmentWait = true;
+        dkCmdBufResolveImage(cmd, &sv, &dv);
+        invalidateZcullAfterCopy(dt);
+    }
+
     void Deko3DCommandList::resolveTextureRegion(const RenderTexture *dst, uint32_t dstX, uint32_t dstY, const RenderTexture *src, const RenderRect *srcRect, RenderResolveMode) {
         const Deko3DTexture *dt = static_cast<const Deko3DTexture *>(dst);
         const Deko3DTexture *st = static_cast<const Deko3DTexture *>(src);
@@ -2258,6 +2343,32 @@ namespace plume {
         GetDeko3DStats().copyBlit.store(GetDeko3DStats().copyBlit.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);  // banjo-nx (2026-10-19)
         workSinceFragmentWait = true;  // sasrt-nx (2026-11-08, leanBarrierSkip)
         dkCmdBufBlitImage(cmd, &sv, &srect, &dv, &drect, DkBlitFlag_FilterLinear, 0);
+        invalidateZcullAfterCopy(dt);
+    }
+
+    void Deko3DCommandList::blitScaled(const RenderTexture *dst, const RenderTexture *src, uint32_t srcW, uint32_t srcH, uint32_t dstW,
+                                       uint32_t dstH, bool linear) {
+        const Deko3DTexture *dt = static_cast<const Deko3DTexture *>(dst);
+        const Deko3DTexture *st = static_cast<const Deko3DTexture *>(src);
+        markUsed(dst);
+        markUsed(src);
+        if (!dt || !st || !dt->valid || !st->valid)
+            return;
+        // Never past either image (dkCmdBufBlitImage does not check).
+        srcW = std::min(srcW, st->desc.width);
+        srcH = std::min(srcH, st->desc.height);
+        dstW = std::min(dstW, dt->desc.width);
+        dstH = std::min(dstH, dt->desc.height);
+        if (!srcW || !srcH || !dstW || !dstH)
+            return;
+        DkImageView dv = dt->defaultView();
+        DkImageView sv = st->defaultView();
+        const DkImageRect srect = {0, 0, 0, srcW, srcH, 1};
+        const DkImageRect drect = {0, 0, 0, dstW, dstH, 1};
+        flushBarriers();
+        GetDeko3DStats().copyBlit.store(GetDeko3DStats().copyBlit.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+        workSinceFragmentWait = true;
+        dkCmdBufBlitImage(cmd, &sv, &srect, &dv, &drect, linear ? DkBlitFlag_FilterLinear : DkBlitFlag_FilterNearest, 0);
         invalidateZcullAfterCopy(dt);
     }
 
@@ -2355,8 +2466,8 @@ namespace plume {
         if (!cl || !cl->cmd || !slots || count == 0 || count > 8 || first + count > 32)
             return false;
         DkResHandle handles[8];
-        for (uint32_t k = 0; k < count; k++)
-            handles[k] = dkMakeTextureHandle(slots[k] & 0xFFFFFu, 0);
+        for (uint32_t k = 0; k < count; k++)  // pgr4-nx (2026-12-11): the sampler from bits 20 up (0 for every caller before)
+            handles[k] = dkMakeTextureHandle(slots[k] & 0xFFFFFu, slots[k] >> 20);
         dkCmdBufBindTextures(cl->cmd, DkStage_Fragment, first, handles, count);
         cl->boundTexCount[2] = 0;  // the next bindTextures binds the whole stage again
         {  // sasrt-nx (2026-11-08): kept whatever the options

@@ -41,6 +41,7 @@
 // 82xxxxxx address the app's sources mention as hooked. The list is app/src/cpu/hot/localized.txt.
 
 // The generated code's macros and helpers: the copies are made of generated statements.
+#define REX_GUEST_TU 1  // game-code idea 267 (rex/ppc/fixed_ctx.h): the copies' file is game code
 #include "renut_pch.h"
 
 // banjo-nx (2026-10-19): whether the generated code marks the store cards (tools/store_cards.py ran and
@@ -86,12 +87,50 @@ extern "C" const bool g_banjo_card_groups = false;
 #include <rex/cvar.h>
 #include <rex/logging.h>
 #include <rex/system/xthread.h>  // ssasr-nx (2026-11-27): ssasr_diag_watch_hooks
+#include <rex/trail.h>           // port 779
+
+#include <array>
+#include <iterator>
+
+#if defined(REX_PF_HAS_TRAIL)
+// Port 779 (tools/prefetch_ahead.py): this game's code writes the trail, so its helper thread is worth having.
+#if defined(REX_PF_FANS)  // port 787: and which places of its objects the helper asks for
+static constexpr auto kTrailFans = [] {
+  constexpr int at[][1 + rex::trail::Fan::kLines * 4] = {
+#define REX_PF_FAN_AT(site, ...) {int(std::size({__VA_ARGS__})), __VA_ARGS__},
+      REX_PF_FANS
+#undef REX_PF_FAN_AT
+  };
+  std::array<rex::trail::Fan, 4 * std::size(at)> rows{};
+  static_assert(std::size(at) <= rex::trail::Fan::kMost);
+  for (size_t k = 0; k < std::size(at); ++k)
+    if (!rex::trail::FanRows(&at[k][1], uint32_t(at[k][0]), &rows[4 * k])) throw "a fan with too many lines";
+  return rows;
+}();
+[[maybe_unused]] static const bool g_writes_trail = (rex::trail::GameWrites(kTrailFans.data(), uint32_t(kTrailFans.size())), true);
+#else
+[[maybe_unused]] static const bool g_writes_trail = (rex::trail::GameWrites(), true);
+#endif
+#endif
 
 #include "cpu/banjo_enhancements.h"
 #include "me/me_verify.h"
 
 #include "cpu/hot/banjo_hand_natives.h"  // the hand-written natives the copies ask first (hot/hand.txt)
 #include "cpu/hot/banjo_merged_loads.h"  // port 438: the merged vector loads' helpers (and their PC check)
+// Game-code idea 4 (2026-12-09): the hand-picked copies mark their store cards per run of stores to a page, as the
+// bulk shards do (cpu/banjo_hot_card_runs.h; CMake RENUT_HAND_CARD_RUNS, on with SASRT_HOT_CARD_RUNS). They are
+// written with the runs (REX_CARD_RUN_DECL, REX_CARD_FLUSH before calls, fences and returns) but this file took the
+// generated tree's mark at every store. The hand-written natives above keep marking at each store.
+#if defined(RENUT_HAND_CARD_RUNS)
+#if __has_include("hot/banjo_hot_options.h")
+#include "hot/banjo_hot_options.h"
+#endif
+#ifndef SASRT_HOT_CARD_RUNS
+#define SASRT_HOT_CARD_RUNS
+#endif
+#include "cpu/banjo_hot_card_runs.h"
+#endif
 #include "hot/banjo_hot_all.h"  // app/generated/hot: the copies (tools/localize_native.py)
 
 REXCVAR_DECLARE(bool, banjo_cpu_verify);
@@ -854,6 +893,19 @@ void PoisonDead(PPCContext& ctx, const RegSkip& skip) {
       auto* v = const_cast<PPCVRegister*>(Vr(ctx, i));
       for (int k = 0; k < 4; ++k) v->u32[k] = 0x7FA0BA00u | uint32_t(i);
     }
+  // renut-ultimate (2026-12-09, game-code ideas 68 / 89 / 91): the CR fields, CTR and XER the skip set calls dead too
+  // (a field with lt, gt and eq all set, which no compare writes; a CTR of 0xBAD0...C7; every XER bit set).
+  if (skip.cr) {
+    PPCCRRegister* const fields[8] = {&ctx.cr0, &ctx.cr1, &ctx.cr2, &ctx.cr3, &ctx.cr4, &ctx.cr5, &ctx.cr6, &ctx.cr7};
+    for (uint32_t m = skip.cr; m; m &= m - 1) {
+      PPCCRRegister& f = *fields[__builtin_ctz(m)];
+      f.lt = f.gt = f.eq = f.so = 1;
+    }
+  }
+  if (skip.ctr) ctx.ctr.u64 = 0xBAD0BAD0BAD000C7ull;
+  // (game-code idea 124: not SO, which no instruction of the tree sets: every compare and record form copies it, so
+  // it is 0 in every value XER holds, live or not; tools/reg_liveness.py's xer_so_constant checks that)
+  if (skip.xer) ctx.xer.ov = ctx.xer.ca = 1;
 }
 
 // ssasr-nx (2026-11-27): ssasr_diag_watch_hooks' watches (at most four hooks).
@@ -1517,3 +1569,51 @@ void MemoReport() {
   REXLOG_INFO("[census] ssasr memo (cumulative; calls whose arguments repeat one of the last eight / calls): {}", line);
 }
 }  // namespace banjo::hot
+
+#if defined(REX_STACK_RANGE_CHECK)
+// RENUT_LATE_FORMS_CHECK (game-code ideas 231 and 234; a PC test build): what the Switch's code takes for granted, looked at in
+// every function and at every store. A line for each of the first places; none is the answer wanted.
+extern "C" void RexStackRangeBroken(unsigned long long r1) noexcept {
+  static std::atomic<int> n{0};
+  if (const int k = n.fetch_add(1); k < 20)
+    REXLOG_WARN("[late forms] r1 is {:016X}: not a stack in [0x10000, 0x7F000000) aligned to 16 (RENUT_STACK_RANGE=OFF for this game)", r1);
+}
+// tools/stack_vectors.py (game-code idea 268): a vector's stack address from r1 and by its register; a float from the vector and from the stack.
+// How many were compared (several threads count without a lock: about right): said every 30 seconds, as a check that looks at nothing is silent too.
+extern "C" unsigned long long g_rex_stack_vectors_compared = 0, g_rex_stack_lanes_compared = 0;
+static std::atomic<int> g_late_forms_differences{0};
+namespace banjo {
+void LateFormsTell() {  // from ApplyMasterSwitches
+  hot::StartBackground([](void*) {  // (a std::thread here ended the Switch's build at its start, as that function's comment says)
+    for (;;) {
+      std::this_thread::sleep_for(std::chrono::seconds(30));
+      REXLOG_INFO("[late forms] compared so far: {} stack vectors' addresses, {} lanes and words read from a vector; {} differences", g_rex_stack_vectors_compared,
+                  g_rex_stack_lanes_compared, g_late_forms_differences.load(std::memory_order_relaxed));
+    }
+  }, nullptr);
+}
+}  // namespace banjo
+extern "C" void RexStackVectorMismatch(unsigned by_r1, unsigned by_register) noexcept {
+  static std::atomic<int> n{0};
+  g_late_forms_differences.fetch_add(1, std::memory_order_relaxed);
+  if (const int k = n.fetch_add(1); k < 20)
+    REXLOG_WARN("[late forms] a stack vector is at {:08X}, not at {:08X} (RENUT_STACK_VECTORS=OFF for this game)", by_register, by_r1);
+}
+extern "C" void RexStackLaneMismatch(double lane, double loaded) noexcept {
+  static std::atomic<int> n{0};
+  g_late_forms_differences.fetch_add(1, std::memory_order_relaxed);
+  if (const int k = n.fetch_add(1); k < 20)
+    REXLOG_WARN("[late forms] a float read from a vector just stored is {}, in the stack {} (RENUT_STACK_VECTORS=OFF for this game)", lane, loaded);
+}
+extern "C" void RexStackWordMismatch(unsigned lane, unsigned loaded) noexcept {  // game-code idea 273
+  static std::atomic<int> n{0};
+  g_late_forms_differences.fetch_add(1, std::memory_order_relaxed);
+  if (const int k = n.fetch_add(1); k < 20)
+    REXLOG_WARN("[late forms] a word read from a vector just stored is {:08X}, in the stack {:08X} (RENUT_STACK_VECTORS=OFF for this game)", lane, loaded);
+}
+extern "C" void RexCardWindowStore(unsigned ea) noexcept {
+  static std::atomic<int> n{0};
+  if (const int k = n.fetch_add(1); k < 20)
+    REXLOG_WARN("[late forms] a store into the device registers' window, {:08X} (RENUT_CARD_BIT_TEST=OFF for this game)", ea);
+}
+#endif
