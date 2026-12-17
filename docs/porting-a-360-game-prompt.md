@@ -156,6 +156,9 @@ The work, in order
 3. The native deko3d renderer for the Switch. The base already has Renut on plume's deko3d back end
    (app/src/renut_engine/gpu, app/thirdparty/plume, the uam shader pipeline, tools/switch_shaders.ps1 for the shader
    package, tools/deko3d_variant_cache.py for the DKSH cache). Get it drawing this game, with NVK not linked (deko3d
+   package, tools/deko3d_variant_cache.py for the DKSH cache; a release's from the console's own pipeline_list.bin, deko3d_variants.txt
+   and log: one from an emulator race had 699 of the 906 variants PGR3's console drew in the same race; since port 794 the cache also
+   takes `--raw-inputs LIST` from a list this build wrote, or the raw vertex inputs' vertex shaders compile on the console). Get it drawing this game, with NVK not linked (deko3d
    only). Nothing Katamari decided carries over untested: the game-specific decisions of porting-guide-renderer.md
    section 2 ("What your game decides") each get a census first, including where this game keeps its shaders: scan
    every data file for shader containers (flags 0x102A11xx) and dump them all into the build. Renut skips every draw
@@ -265,6 +268,19 @@ The work, in order
        search. In the console log "[trail]" names the threads it follows and how many visits came as the last time: under half, or a
        helper that finds no free core, and it gives little. Measure with `memory_trail = false` against it in one build: the model has been wrong
        about a whole list (port 790), so no list goes into a release that the console has not timed.
+       about a whole list (port 790), so no list goes into a release that the console has not timed. PGR3 learnt its main thread's order
+       100 % and its main thread still took 2.4 % more CPU a frame with the trail (pgr3-nx, 2026-12-15). Since port 793 the helper times its
+       own asks on the console every five minutes and stops for a thread they do not make faster: the log's "[trail] judged" lines say what it
+       found for each thread. They are a hint for the list, not its timing: a list whose threads are all judged off costs the trail's loads
+       for nothing (0.27 ms of PGR3's 21 a frame); take its loads out.
+       And look at the profile's line "look-aheads' reads ... could not be made": a function it names by the hundred has a rule that follows
+       garbage. Take that rule out: the Switch steps over it at a price, Ryujinx ends the game with "Invalid memory access" (port 791).
+     - Look at the pictures of every emulator run before it counts as a test: Katamari's sat in the save menu for a day, and a crash 150 s into
+       the first demo went unseen (port 791). Let an attract loop play by itself, without scripted presses, if the game has one.
+     - Where a thread's time goes (port 795, pgr3-nx's tools): `python tools/profile_run_breakdown.py RUN ELF OUT.md` (CPU by core, thread, kind of
+       code and function), `tools/profile_insmix.py` (the kinds of instruction a thread's samples land on in the recompiled code) and
+       `tools/profile_load_chains.py` (where each sampled load's address came from: a chain of loads, a context or stack reload); `--syms`
+       with the build's nm list for a stripped ELF. Katamari's main thread: 57 % of its recompiled samples on loads, 9 % on prefetches.
      - What the prefetches cost: a console profile of a busy place with the stack sampler on, then `python tools/prefetch_price.py` (port 786). Over
        some 2 % of a thread at prefetches, look at the rules of the functions it names, and time a build without them. A hint, no verdict: in
        Katamari the rules it blamed were worth 10 % of the main thread (port 790). Rules searched with a base between ports 786 and 789
