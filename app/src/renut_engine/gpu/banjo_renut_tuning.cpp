@@ -1362,12 +1362,11 @@ const char *AbName(int target) {
   case 404: return "DIAG skip PS #4 D010BFD1";
   case 405: case 406: case 407: case 408: case 409: case 410: case 411: return "DIAG skip PS #5-11 (list order)";
   case 412: return "DIAG skip PS #5-11 together (near-zero-pixel draws)";
-  case 413: return "DIAG skip PS #0-4 together (post chain)";
+  case 413: return "DIAG skip PS #0-4 together (post chain); also pgr3_fills_off_thread";
   case 414: return "DIAG skip colour resolves (no copy)";
   case 415: return "DIAG skip depth resolves";
   case 1: return "banjo_renut_precise_barriers";
   // pgr3-nx (2026-12-14): its per-draw batch's items on this base.
-  case 413: return "pgr3_fills_off_thread";
   case 421: return "pgr3_fetch_copies_off_thread";
   case 428: return "pgr3_viewport_skip";
   case 430: return "pgr3_ring_prefetch_l2";

@@ -1110,7 +1110,15 @@ template <class C, class S>
       value.u64 = REX_LOAD_D_U32(device + 636u + at * 4u, 0);
       ctx.r10.u64 = uint64_t(REX_LOAD_D_U32(device, 620)) + 20u + at * 20u;
       type.u64 = REX_LOAD_D_U32(ctx.r10.u32, 12);
-      C::sub_82494DB0(ctx, base, s, type, value);
+      // The copy takes r3 and r4 as arguments or through ctx, as the post-codegen passes wrote it; the result is r3.
+      if constexpr (requires { C::sub_82494DB0(ctx, base, s, type, value); }) {
+        C::sub_82494DB0(ctx, base, s, type, value);
+      } else {
+        ctx.r3.u64 = type.u64;
+        ctx.r4.u64 = value.u64;
+        C::sub_82494DB0(ctx, base, s);
+        type.u64 = ctx.r3.u64;
+      }
       if (s.Stopped()) return true;
       ctx.r4.u64 = REX_LOAD_D_U32(ctx.r10.u32, 8);
       ctx.r5.u64 = type.u64;

@@ -1605,7 +1605,7 @@ if(REXGLUE_PLATFORM_SWITCH)
         string(REGEX MATCH "-T ([^ ]*\\.ld)" _renut_hot_match "${_renut_specs}")
         set(_renut_hot_in "${CMAKE_MATCH_1}")
         set(_renut_hot_out "${CMAKE_BINARY_DIR}/switch-hot.ld")
-        if(Python3_EXECUTABLE AND _renut_hot_in AND NOT _renut_hot_in STREQUAL _renut_hot_out)
+        if(Python3_EXECUTABLE AND _renut_hot_in AND NOT _renut_hot_in STREQUAL _renut_hot_out AND NOT _renut_hot_in STREQUAL "switch-hot.ld")
             string(REPLACE "%:getenv(DEVKITPRO /libnx/switch.ld)" "${DEVKITPRO}/libnx/switch.ld" _renut_hot_in "${_renut_hot_in}")
             execute_process(
                 COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/hot_data_ld.py" --ld "${_renut_hot_in}"
@@ -1615,7 +1615,8 @@ if(REXGLUE_PLATFORM_SWITCH)
             if(NOT _renut_hot_result EQUAL 0)
                 message(FATAL_ERROR "RENUT_HOT_DATA: ${_renut_hot_text}")
             endif()
-            string(REPLACE "${CMAKE_MATCH_0}" "-T ${_renut_hot_out}" _renut_specs "${_renut_specs}")
+            # nxcaa2014: by name, a specs file splits a path at its spaces; the link runs in the build folder.
+            string(REPLACE "${CMAKE_MATCH_0}" "-T switch-hot.ld" _renut_specs "${_renut_specs}")
             file(WRITE "${CMAKE_BINARY_DIR}/switch.specs" "${_renut_specs}")
             set_property(TARGET renut APPEND PROPERTY LINK_DEPENDS "${_renut_hot_out}")
             set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/config/hot_data.txt")

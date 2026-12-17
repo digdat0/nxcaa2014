@@ -105,7 +105,7 @@ bool HookEnabled(const char *name);
       return;                                                                          \
     }                                                                                  \
     ::banjo::renut_gpu::PreservedNonVolatiles banjo_keep_(ctx);                        \
-    __imp__##subroutine(ctx, base);                                                    \
+    ::__imp__##subroutine(ctx, base);                                                    \
   }
 
 // Renut's hook at an address banjo-nx hooks too: its side only, for banjo-nx's hook to call.
@@ -124,7 +124,7 @@ bool HookEnabled(const char *name);
       return;                                                                          \
     }                                                                                  \
     ::banjo::renut_gpu::PreservedNonVolatiles banjo_keep_(ctx);                        \
-    __imp__##subroutine(ctx, base);                                                    \
+    ::__imp__##subroutine(ctx, base);                                                    \
   }                                                                                    \
   static void banjo_renut_raw_##subroutine([[maybe_unused]] PPCContext& __restrict ctx, uint8_t* base)
 #endif  // KATAMARI_RENUT_HOOKS
