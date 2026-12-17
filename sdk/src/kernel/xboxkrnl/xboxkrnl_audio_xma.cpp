@@ -40,10 +40,11 @@
 #include "../../core/threading_switch.h"
 
 // nxcaa2014 (2026-12-05, the user's report: "audio stutters badly").
-REXCVAR_DEFINE_INT32(audio_xma_kicker_priority, 0x3A, "Audio",
+REXCVAR_DEFINE_INT32(audio_xma_kicker_priority, 0x2D, "Audio",
                      "Switch: the priority a guest thread takes once it has kicked XMA contexts 256 times (a title's own "
-                     "audio mixer; 0x3A is above the game threads' 0x3B, so it runs when its audio frame wakes it instead "
-                     "of after their time slice; a thread already above it stays). Sound only. 0 = off")
+                     "audio mixer; 0x2D is above the game threads' 0x3B and above the renderer's command stage on core 3 "
+                     "(0x2E): at 0x3A, on core 3, the mixer waited behind that thread and the announcer's audio broke up "
+                     "(console, 2026-12-16). A thread already above it stays. Sound only. 0 = off")
     .range(0, 0x3B)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // ncaa (2026-12-11): that mixer is 37 % of a core, on cores that were full (CPU 314 % of 400 %) with core 3 42 % idle.
