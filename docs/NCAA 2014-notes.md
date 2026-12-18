@@ -1032,3 +1032,24 @@ Gameplay is GPU-bound: frame 24-27 ms, GPU 20-23 ms, render thread 10-12 ms (1,4
 ## Correction: not only GPU-bound (2026-12-09)
 
 See HANDOFF-60FPS.md section 2.2. The statement "gameplay is GPU-bound" above holds only for the heavier windows.
+
+## Status 2026-12-18
+
+Where it stands: boots and plays, audio fine, about 42 fps mean in regular play (handheld, 1280x720), no crash in the last two
+console runs (27 and 16 minutes) after two earlier crashes during A/B sweeps.
+
+Tested on the console and kept:
+- PGO + LTO build with the shader files beside the NRO (the big step, about 27 to 36-40 fps).
+- Audio: XMA kicker on core 3 at priority 45.
+- Null guest call guard (`ncaa_null_call_guard`): logs `[null call]` and returns 0 instead of aborting. No `[null call]` line has appeared since.
+- `banjo_system_core = 2` (game threads may use core 3): +1 fps, core 3 17 % idle (was 24), audio fine.
+
+Tested and not kept or not proven:
+- In-run A/B sweeps of 11 switches, then 4 again: the second sweep did not repeat the first, so A/B 95 and 530 stay on and none of the others changed. (The sweep's off minus on GPU gap was about +2 ms for every switch, a sign the method has a bias.)
+- `sasrt_gpu_tiled_cache`: no consistent gain.
+
+Open crash: a bad-pointer read (guest 0x09000004) in a game worker thread, looks like a race in the game's own code; the guard does not cover it.
+
+Where the time goes (GPU 18.8 ms): one 1280x720 colour+depth pass is 13 ms, shading about 6 times the screen; resolves 2.7 ms; four full-screen post shaders about 4 ms. CPU: 280-380 % of 400 %, the guest code is flat and the renderer's hot code is already tuned by earlier ports. The 2026-12-09 review's conclusion still holds: 60 fps does not add up with the pixels identical.
+
+Decisions open: the 11:11:10 scene format (toml test, small picture change), FXAA off (picture change, needs a build), and anything that lowers resolution (rejected).
