@@ -50,9 +50,9 @@ REXCVAR_DEFINE_BOOL(sasrt_gpu_gamma_upload_once, true, "SASRT/GPU",
                     "upload between two barriers, the first a full one. kameo-nx's banjo_renut_gamma_upload_once for the "
                     "base's ramp code; this port's ramp code is sa2-nx's. The texture holds the same texels: same pixels")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
-// nxcaa2014 (2026-12-18): default off. In-run A/B 95 on the console (NCAA14, 5 s halves): off was 4.2 fps and 2.7 ms GPU
-// faster than on. Same pixels either way.
-REXCVAR_DEFINE_BOOL(sasrt_gpu_decompress_merge, false, "SASRT/GPU",
+// nxcaa2014 (2026-12-18): default on, the base's. In-run A/B 95 on the console: the first run (5 s halves) had off 2.7 ms of
+// GPU faster, the second (10 s halves) had on 1.5 ms faster; they disagree, so nothing is proven. Same pixels either way.
+REXCVAR_DEFINE_BOOL(sasrt_gpu_decompress_merge, true, "SASRT/GPU",
                     "deko3d renderer (GPU round of 2026-11-08, item 5, A/B 95): when a compressed depth target is "
                     "decompressed as the targets change (sasrt_deko3d_depth_resolve) and a barrier is already waiting to "
                     "be emitted (not a full one), the decompression is recorded first and the two barriers are one: "
