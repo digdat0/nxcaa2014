@@ -51,7 +51,9 @@ REXCVAR_DEFINE_BOOL(asura_switch_ui_thread_off_core0, false, "Banjo/Threads",
                     "The main (UI) thread leaves core 0 when other cores are granted (asura-nx). false: as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // banjo-nx (2026-10-27, the user's request; NetherSX2_nx's 4-core mode, MIT, NaGaa95). See threading_switch.h.
-REXCVAR_DEFINE_INT32(banjo_system_core, 1, "Banjo/Threads",
+// nxcaa2014 (2026-12-18): default 2. Console run, NCAA14: with 2 the game threads use core 3 as well (mask 0xF, core 3 17 %
+// idle against 24 %), mean 42.4 fps against 41.4, audio unaffected (the mixer outranks the game threads there).
+REXCVAR_DEFINE_INT32(banjo_system_core, 2, "Banjo/Threads",
                      "When the process is granted all four cores (a forwarder whose NPDM allows CPU 0-3, as "
                      "NetherSX2_nx's): 0 = leave core 3 to the system, 1 = audio, the XMA decoder, the XAudio mixer "
                      "thread and shader compiles each pinned to core 3, every other thread on cores 0-2 "
