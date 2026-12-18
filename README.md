@@ -7,6 +7,7 @@ NCAA Football 14 (Xbox 360) running natively on the Nintendo Switch. A static re
 **You need your own copy of NCAA Football 14.** No game files are included or distributed here.
 
 ## Status
+Stock Handheld clocks on Switch:
 
 | | |
 |---|---|
