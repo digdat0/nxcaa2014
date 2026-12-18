@@ -15,7 +15,7 @@ NCAA Football 14 (Xbox 360) running natively on the Nintendo Switch. A static re
 | Frame rate (handheld, stock clocks) | about 47 fps in menus, 41 fps in regular play, 36 fps in busy scenes. Target: 55-60 |
 | Resolution | 1280x720 internal |
 | Shader compile stutter | none with the shader cache from the installer (`deko3d_shaders.bin`) |
-| Known gaps | the frame rate; short hitches when a new area loads |
+| Known gaps | the frame rate; short hitches when a new area loads; a rare crash back to the home screen (two seen in about 6 hours of play, both a game worker thread; the null-call case is now skipped and logged) |
 
 ## What you need
 
