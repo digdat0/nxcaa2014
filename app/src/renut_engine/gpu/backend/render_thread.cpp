@@ -417,7 +417,9 @@ inline bool RingReadySc(uint64_t pos) {
 // the run); the render thread as soon as it has caught up with it (it never waits on an open run). A draw whose count
 // lost to a close goes into a new run. The same items in the same order.
 // ---------------------------------------------------------------------------
-REXCVAR_DEFINE_BOOL(renut_ring_draw_runs, true, "Renut",
+// nxcaa2014 (2026-12-18): default off. In-run A/B 530 on the console (NCAA14, 5 s halves): off was 2.9 fps and 2.1 ms GPU
+// faster than on.
+REXCVAR_DEFINE_BOOL(renut_ring_draw_runs, false, "Renut",
                     "Renut's renderer: the drawing thread's draws go to the render ring in runs of up to six a slot, "
                     "run as one item by the render thread (claimed at the run's first draw: the same order). In-run "
                     "A/B 530")

@@ -13,6 +13,8 @@
  *              role as a function dispatch table rather than a CPU emulator.
  */
 
+#include <atomic>
+
 #include <rex/assert.h>
 #include <rex/cvar.h>
 #include <rex/dbg.h>
@@ -46,7 +48,29 @@ REXCVAR_DEFINE_BOOL(s4ep2_bad_call_registers, true, "Kernel",
                     "r30, r31 as the context holds them before the stop (S4ep2-XBLA-nx). false: the stop alone, as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
+// nxcaa2014 (2026-12-18): console run after the A/B sweep died mid-play when a guest worker thread (XT@82FFA450, in
+// sub_82A25048) called a null function pointer. A call to address 0 (an unset callback) now logs and returns 0 in r3
+// instead of the stop; any other bad target still stops. The first 20 and then every 1000th are logged.
+REXCVAR_DEFINE_BOOL(ncaa_null_call_guard, true, "Kernel",
+                    "A guest call to address 0 (an unset callback pointer) logs its registers and returns 0 instead of "
+                    "stopping the game. Other invalid targets still stop. false: stop on a null call as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* base) {
+  static const bool null_guard = REXCVAR_GET(ncaa_null_call_guard);
+  if (null_guard && ctx.last_indirect_target == 0) {
+    static std::atomic<uint32_t> null_calls{0};
+    const uint32_t n = null_calls.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n <= 20 || n % 1000 == 0) {
+      REXLOG_ERROR("[null call #{}] skipped: lr {:08X} ctr {:08X} r1 {:08X} r3 {:08X} r4 {:08X} r10 {:08X} r30 {:08X} "
+                   "r31 {:08X}",
+                   n, uint32_t(ctx.lr), ctx.ctr.u32, ctx.r1.u32, ctx.r3.u32, ctx.r4.u32, ctx.r10.u32, ctx.r30.u32,
+                   ctx.r31.u32);
+      rex::FlushLogging();
+    }
+    ctx.r3.u64 = 0;
+    return;
+  }
   static const bool registers = REXCVAR_GET(s4ep2_bad_call_registers);
   if (registers && base) {
     REXLOG_ERROR("[bad call] target {:08X} lr {:08X} ctr {:08X} r1 {:08X} r3 {:08X} r4 {:08X} r5 {:08X} r9 {:08X} "
