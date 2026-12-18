@@ -5,12 +5,12 @@ A work-in-progress Nintendo Switch homebrew port of NCAA Football 14 (Xbox 360).
 ## What's here
 
 - `ultimate` branch: the port's source code
-- [`installer` branch](../../tree/installer): the web installer, which builds the SD card files from your own ISO, in your browser (open its `index.html`, or run `serve.py` there)
+- [Web installer](https://digdat0.github.io/nxcaa2014-installer/) ([source](https://github.com/digdat0/nxcaa2014-installer)): builds the SD card files from your own ISO, in your browser
 - [Releases](../../releases): the latest test build
 
 ## Install a build
 
-Easiest: use the [web installer](../../tree/installer), which makes the SD card files from your own ISO. Or by hand:
+Easiest: use the [web installer](https://digdat0.github.io/nxcaa2014-installer/), which makes the SD card files from your own ISO. Or by hand:
 
 1. Download the files from the latest release and unzip `nxcaa2014.zip`.
 2. Copy `nxcaa2014.nro`, `deko3d_glsl.bin`, `deko3d_shaders.bin` and `renut.toml` to `/switch/nxcaa2014/` on the SD card.
