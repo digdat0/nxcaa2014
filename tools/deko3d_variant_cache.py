@@ -335,6 +335,17 @@ def generic_drops(cid):
     return 1000 <= cid <= 1255 or cid in (900, 901, 903, 904, 905, 906, 909, 929) or 920 <= cid <= 923
 
 
+# Port 986 (spacemarine-nx's pull request 4, BanhMi93P; reworked): plume's wider generic variant (genericDropsWideOnly,
+# renut_deko3d_generic_drops_wide): these constants dropped too. Keep the two lists the same. With --generic each
+# pipeline's wide generic variant is made beside its classic one (nothing made before is left out), so a cache holds the
+# generic variant the runtime asks for first. RENUT_GENERIC_DROPS_WIDE=0: the classic ones only, as before.
+GENERIC_WIDE = os.environ.get('RENUT_GENERIC_DROPS_WIDE', '1') != '0'
+
+
+def generic_drops_wide(cid):
+    return generic_drops(cid) or cid == 926 or 932 <= cid <= 944 or 950 <= cid <= 973 or 1300 <= cid <= 1355 or cid == 1403
+
+
 # 2026-10-18: alpha functions (constant 903 = function + 1) assumed for a list pipeline that records none (a version 3
 # list, or a record converted from one): 8 (no alpha test) and 7 (>=, the alpha-to-coverage test at 0.5), the two the
 # Ryujinx runs saw 161 of 164 times, and 5 (>, 103 of the 183 variants run 47 compiled during play); the console builds
@@ -870,6 +881,39 @@ def res_copies(pipelines, odd_heights=False):
     return out
 
 
+def sub_one_x_copies(pipelines, step_mask):
+    """Port 940 (mua2-nx d16a208d, 2026-12-15, --sub-one-x): each pipeline with a pixel shader and bit 31 of 926 (sasrt_gpu_one_x: set only
+    when resolution_scale is 1.0, render/draw.cpp) as dynamic resolution below 720 lines draws it: bit 31 clear, and
+    also with the texel step bits of step_mask cleared in 1401 where set (run E2 against run D, the same hashes: of
+    116 new console records, 100 differ by bit 31 only or with 1401's 0x140, 11 more by 926's 0x140 too, also made).
+    [(source
+    index, (hashes, spec))]."""
+    out = []
+    for i, (h, sp) in enumerate(pipelines):
+        if h[1] == '0' * 16 or not sp.get(926, 0) >> 31:
+            continue
+        a = dict(sp)
+        a[926] = sp[926] & 0x7FFFFFFF
+        if not a[926]:
+            del a[926]
+        made = [a]
+        if step_mask and sp.get(1401, 0) & step_mask:
+            b = dict(a)
+            b[1401] = sp[1401] & ~step_mask
+            if not b[1401]:
+                del b[1401]
+            made.append(b)
+        if step_mask and sp[926] & step_mask:
+            for base in list(made):  # the same fetches no longer plain (926's bits of those fetches clear too)
+                c = dict(base)
+                c[926] = c.get(926, 0) & ~step_mask
+                if not c[926]:
+                    del c[926]
+                made.append(c)
+        out += [(i, (h, m)) for m in made if m != sp]
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     # ssasr-nx (2026-12-01; the user: "build the prediction"): the variants a mode switch makes. The first internal
@@ -898,6 +942,11 @@ def main():
                     help="only the shipped configuration's variants (no A/B halves, no configuration alternates)")
     ap.add_argument('--res-copies', action='store_true',
                     help='each pipeline with a fetch at scale code 4 or 6 also as 720 and 1080 lines draw it')
+    ap.add_argument('--sub-one-x', action='store_true',
+                    help="port 940 (mua2-nx): each listed pipeline with 926's bit 31 also as dynamic resolution below 720 draws it "
+                         "(bit 31 clear; also with --sub-one-x-step-mask's 1401 bits clear)")
+    ap.add_argument('--sub-one-x-step-mask', type=lambda v: int(v, 0), default=0x140,
+                    help="with --sub-one-x: 1401's texel step bits that also change (default 0x140, from mua2-nx's run E2's list)")
     ap.add_argument('--res-odd-heights', action='store_true',
                     help="with --res-copies: also with the scaled fetches' texel step bits (1401 / 1402) cleared")
     ap.add_argument('--generic', action='store_true',
@@ -1052,6 +1101,21 @@ def main():
             predicted_at.add(len(pipelines))
             pipelines.append(item)
         print(f'deko3d_variant_cache: --res-copies: {len(added)} pipelines as other internal heights draw them')
+    if a.sub_one_x:  # port 940 (mua2-nx, 2026-12-15): see --sub-one-x; the shipped configuration's variant only
+        # of each list record's own pipeline only (the A/B halves and guesses would add about 3,200 for nothing seen)
+        seen = {(h, tuple(sorted(sp.items()))) for h, sp in pipelines}
+        primary = []
+        for path in a.list:
+            primary += read_list(path, a.blend_skip, primary_only=True)
+        added = [(src, item) for src, item in sub_one_x_copies(primary, a.sub_one_x_step_mask)
+                 if (item[0], tuple(sorted(item[1].items()))) not in seen]
+        uniq = {}
+        for src, item in added:
+            uniq.setdefault((item[0], tuple(sorted(item[1].items()))), item)
+        for item in uniq.values():
+            predicted_at.add(len(pipelines))
+            pipelines.append(item)
+        print(f'deko3d_variant_cache: --sub-one-x: {len(uniq)} pipelines as dynamic resolution below 720 draws them')
     for path in a.variants:
         for line in open(path, encoding='utf-8', errors='replace'):
             parts = line.split()
@@ -1149,8 +1213,12 @@ def main():
                 # wide generic below is not: without it the prebuild compiled it, blocking, and every specialised
                 # pipeline queued behind it (one took 354 s on core 3 in a race, 3 draws a frame on the generic pipeline
                 # meanwhile).
-                sspecs += [g for g in ({k: v for k, v in s.items() if not generic_drops(k)} for s in sspecs)
-                           if g not in sspecs]
+                gens = [{k: v for k, v in s.items() if not generic_drops(k)} for s in sspecs]
+                if GENERIC_WIDE:  # port 986: the wide generic variants too
+                    gens += [{k: v for k, v in s.items() if not generic_drops_wide(k)} for s in sspecs]
+                for g in gens:
+                    if g not in sspecs:
+                        sspecs.append(g)
             for sspec in sspecs:
                 defines = variant_defines(shader[1], sspec)
                 if (prefix, h, defines) in seen:

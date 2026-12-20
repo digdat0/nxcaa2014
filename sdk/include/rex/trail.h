@@ -89,7 +89,7 @@ class Follower {
         while (k < took) {
           const uint32_t e = ring[n & kMask];
           if (r == n || ring[r & kMask] != e) break;
-          if (!(n & 7)) found_[Hash(e, kFoundBits)] = n;
+          if (!(n & 7)) Found(e, n);
           ++r, ++n, ++k;
         }
         counts.same += k - from;
@@ -115,12 +115,10 @@ class Follower {
             more = true;
             break;
           }
-          __builtin_prefetch(&recent_[Hash(ring[(at + kEarly) & kMask] & kLine, kRecentBits)], 1, 3);
+          __builtin_prefetch(&recent_[Hash(ring[(at + kEarly) & kMask], kRecentBits)], 1, 3);
           const uint32_t line = ring[at & kMask];
           if (line > kLine) continue;  // (an object's entry, and no fans to say what that is)
-          uint32_t& q = recent_[Hash(line, kRecentBits)];
-          if ((q & kLine) == line && ((age - (q >> 26)) & 63) < kRecentAges) continue;  // asked for a moment ago
-          q = line | age << 26;
+          if (Recent(line, age)) continue;
           ++counts.asked;
           --asks;
           ask(line);
@@ -140,9 +138,7 @@ class Follower {
         upto_[at & (kPlaces - 1)] = sum_;
         const uint32_t e = ring[at++ & kMask], c = e >> 26;
         const auto want = [&](uint32_t line) {
-          uint32_t& q = recent_[Hash(line, kRecentBits)];
-          if ((q & kLine) == line && ((age - (q >> 26)) & 63) < kRecentAges) return;  // asked for a moment ago
-          q = line | age << 26;
+          if (Recent(line, age)) return;
           ++counts.asked;
           ++sum_;
           if (asks) --asks;  // (an object's lines go together)
@@ -170,10 +166,23 @@ class Follower {
   static constexpr uint32_t kPlaces = 8192;
   uint32_t sum_ = 0, upto_[kPlaces]{};      // the lines asked for, and how many that were before each entry was looked at
   bool on_ = false;
-  uint32_t found_[1u << kFoundBits]{};      // by the entry: one of its places
-  uint32_t recent_[1u << kRecentBits]{};    // lines asked for, and when (n_ / 1,024, six bits)
+  // Both tables hold a few bits of the hash in place of the word itself (port 791): recent_ is 16 KB then, half the L1 it has to share, and an
+  // entry nobody wrote before is known by found_ alone, without a look into the ring, half a megabyte that is seldom in a cache.
+  uint32_t found_[1u << kFoundBits]{};      // by the entry: one of its places in the ring (kBits) and 15 more bits of its hash
+  uint16_t recent_[1u << kRecentBits]{};    // lines asked for: ten more bits of the hash, and when (n_ / 1,024, six bits). One line in a thousand
+                                            // is taken for another that was asked for, and the game fetches it itself
 
   static uint32_t Hash(uint32_t e, uint32_t bits) { return (e * 0x9E3779B1u) >> (32 - bits); }
+  static uint32_t Tag(uint32_t e) { return (e * 0x9E3779B1u) << kFoundBits & ~kMask; }
+  void Found(uint32_t e, uint32_t n) { found_[Hash(e, kFoundBits)] = Tag(e) | (n & kMask); }
+  // Was the line asked for a moment ago? If not, it is now.
+  bool Recent(uint32_t line, uint32_t age) {
+    const uint32_t h = line * 0x9E3779B1u, tag = h >> (32 - kRecentBits - 10) & 0x3FF;
+    uint16_t& q = recent_[h >> (32 - kRecentBits)];
+    if ((q & 0x3FFu) == tag && ((age - (q >> 10)) & 63) < kRecentAges) return true;
+    q = uint16_t(tag | age << 10);
+    return false;
+  }
 
   // Entry n is not the next one of the last round.
   [[gnu::noinline]] void Place(uint32_t e, uint32_t n) {
@@ -187,17 +196,55 @@ class Follower {
         }
       }
     }
-    uint32_t& f = found_[Hash(e, kFoundBits)];
     if (same) {
       ++counts.same;
-    } else if (const uint32_t age = n - f; age > 64 && age < kKeep && ring_[f & kMask] == e) {
-      r_ = f + 1;
+    } else if (const uint32_t f = found_[Hash(e, kFoundBits)], age = (n - f) & kMask; (f & ~kMask) == Tag(e) && age > 64 && age < kKeep && ring_[f & kMask] == e) {
+      r_ = n - age + 1;
       on_ = true;
       ++counts.found;
     } else {
       ++counts.lost;  // a new object: the place stays
     }
-    if (!same || !(n & 7)) f = n;
+    if (!same || !(n & 7)) Found(e, n);
+  }
+};
+
+// Port 792 (pgr3-nx's timing, 2026-12-15): the helper judges its own asks. PGR3 learnt its main thread's order 100 % and still took 2.4 %
+// more CPU a frame with the asks than without; Beautiful Katamari's took 7 to 9 % less. So for some seconds every few minutes the helper asks
+// in every other phase (half a second) and not in the others, and follows the same either way. For each thread it follows, a pair of phases
+// gives a ratio: the thread's CPU time a visit with the asks over the same without. Where the median ratio is not lower than 1 - gain, the
+// thread writes no trail until the next look (sdk/src/core/trail.cpp).
+struct Judge {
+  static constexpr uint32_t kMostPairs = 64;
+  // The asks are on in the first half of even pairs and in the second half of odd ones: a drift over the look counts on both sides.
+  static constexpr bool Asking(uint32_t phase) { return ((phase & 1) == 0) != ((phase >> 1 & 1) != 0); }
+  static float Median(const float* ratios, uint32_t n) {
+    float s[kMostPairs];
+    n = n < kMostPairs ? n : kMostPairs;
+    for (uint32_t i = 0; i < n; ++i) {  // (a few dozen: an insertion sort)
+      uint32_t j = i;
+      for (; j > 0 && s[j - 1] > ratios[i]; --j) s[j] = s[j - 1];
+      s[j] = ratios[i];
+    }
+    return !n ? 1.0f : n & 1 ? s[n / 2] : 0.5f * (s[n / 2 - 1] + s[n / 2]);
+  }
+  // 1: keep asking, 0: stop, -1: fewer than `need` pairs, nothing to say.
+  static int Keep(const float* ratios, uint32_t n, uint32_t need, double gain) {
+    if (n < need || !n) return -1;
+    return Median(ratios, n) <= 1.0 - gain ? 1 : 0;
+  }
+  // 2026-12-16 (universal, the choice of threads): what following a thread is worth, its share of a core times what the asks saved it a
+  // visit at its last verdict (paid: 1 - the median ratio; below 0: never judged, taken as `prior`), relative to `prior` and kept within
+  // 0.1-4 of it; a followed thread counts a third more (it has to be beaten by a third). Beautiful Katamari: the job pool's threads, about
+  // as busy as the main thread, took 1 % less CPU a visit with the asks, the main thread 6.5-7 %; by share alone the pool pushed the main
+  // thread out of a judge's whole look in two runs of four.
+  static double Worth(double share, float paid, bool followed, double prior) {
+    double f = 1.0;
+    if (paid >= 0.0f && prior > 0.0) {
+      f = double(paid) / prior;
+      f = f < 0.1 ? 0.1 : f > 4.0 ? 4.0 : f;
+    }
+    return share * f * (followed ? 1.33 : 1.0);
   }
 };
 

@@ -138,7 +138,8 @@ The work, in order
      game-code batch 1's lists from Katamari's runs (app\indirect_promotions.txt, app\indirect_no_cache.txt,
      app\config\hot_edges.txt and hot_functions.txt, app\src\cpu\hot\localized*.txt, out\hot_insns.json and
      hot_entries.json; tools\ult_port_sync.py skips them since port 716), batch 3's rules of the memory predictor
-     (docs\memory-predictor.md; app\src\cpu\hot\prefetch_ahead.txt and silent_stores.txt, skipped too), pgo\ and pgo-inplace\, its tomls and
+     (docs\memory-predictor.md; app\src\cpu\hot\prefetch_ahead.txt and silent_stores.txt, skipped too: never merge them, keep the
+     port's own files whole; pgr3-nx's three-way merge of its list wrote conflict markers into it that its script counted as none), pgo\ and pgo-inplace\, its tomls and
      tools\make_katamari_tomls.py, dist\switch\katamari-nx, its DLC pack list, its shader file records.
    Record the base commit the branch starts from (docs\ultimate-sync.md): later base ports come in with
    tools\ult_port_sync.py --range <that commit>..<base commit>, every one of them, without --skip. The tool leaves out docs\
@@ -167,7 +168,6 @@ The work, in order
    SASRT_REG_LIVENESS_HOOKS_ABI=0 for a vector hit) and write down why. If the game has a setjmp / longjmp pair, check that the machine
    copies keep it working.
 5. The Switch build and Ryujinx: the NRO with the game's shader package (tools\switch_shaders.ps1, the DKSH cache with
-   tools\deko3d_variant_cache.py), run with tools\run_ryujinx.ps1 and <RYU_NEW>, to gameplay, captures every 15 s, the
    tools\deko3d_variant_cache.py; for a release, from the console's own pipeline_list.bin, deko3d_variants.txt and log: one from an
    emulator race had 699 of the 906 variants PGR3's console drew in the same race, nearly all the rest another on/off constant; since port 794
    with `--raw-inputs LIST` from a list this build wrote, and the shader package made again with the new passes: one from before the port
@@ -512,21 +512,25 @@ The work, in order
    - The fourth core, when the port has it and a second heavy game thread limits the frame: `switch_thread_cores =
      "<its name>=0xF@3"` (every core, the fourth preferred), never that core alone, and `switch_overlay_own_thread = true` beside it
      (docs/xdk-notes.md, XDK 2.0.2135; port 758, off by default: 25.0 -> 27.7 fps in NFSMW). Console A/B, two runs of each.
-   - This game's memory predictor. Read docs/memory-predictor.md and do its "Making a game's rules", "Fitting it to a
+   - This game's memory predictor: its prefetch rules and the run-ahead helper's rules, both made with the
+     predictor (the user, 2026-12-18). Read docs/memory-predictor.md and do its "Making a game's rules", "Fitting it to a
      game's patterns" and "Checking on the console", step by step; the commands are there. Game code waits for memory
      for a good part of its time on the Switch (the main thread of Katamari 43 %, of PGR4 26 %: the most there is to win),
      and the predictor asks for the data before the game does: Katamari's main thread -28 % with batch 3, most of it from
      this. Each game needs its own rules, found on the PC by a search, and the predictor itself fitted to its code:
      - First delete app/src/cpu/hot/prefetch_ahead.txt and silent_stores.txt: the base's are addresses in Beautiful Katamari's code.
+     - And app/src/cpu/hot/banjo_hot_opt.inc (port 800: Katamari's job-thread roots at -O2; tools/ult_port_sync.py skips it): delete it
+       or build with RENUT_HOT_OPT_ROOTS=OFF. Making the game's own list (docs/porting-a-360-game-prompt.md's "hot code's compile options")
+       is OPTIONAL: ask the user first whether they want it. The
+       hot units stay at the base's -O3: -O2 for all of them, and the other flag sets tried, were slower on the console.
      - Once the game plays on the PC: record three busy places with a -DRENUT_MISS_CENSUS=ON build, look at the share
        each thread waits (`python tools/miss_left.py` without --rules), run the search on them, then post_codegen and the Switch
        build. The first search takes about an hour, nearly all of it the machine's.
      - The trail (port 779) needs no pattern at all: the game's threads write down where they are, and a helper thread on a free core
-       fetches what came next the last time round (Katamari's main thread -9.3 % with ports 774 to 786; this one's first form alone -4.9 %). Give it this game's loads: with
+       fetches what came next the last time round (Katamari's main thread 7 to 9 % faster with ports 774 to 791; this one's first form alone 4.9 %). Give it this game's loads: with
        the recordings `python tools/trail_tune.py` (the guide's step 8; never with --fans: slower on the console), or at once from the recorder's live list with --census, before any
        search. In the console log "[trail]" names the threads it follows and how many visits came as the last time: under half, or a
        helper that finds no free core, and it gives little. Measure with `memory_trail = false` against it in one build: the model has been wrong
-       about a whole list (port 790), so no list goes into a release that the console has not timed.
        about a whole list (port 790), so no list goes into a release that the console has not timed. PGR3 learnt its main thread's order
        100 % and its main thread still took 2.4 % more CPU a frame with the trail (pgr3-nx, 2026-12-15). Since port 793 the helper times its
        own asks on the console every five minutes and stops for a thread they do not make faster: the log's "[trail] judged" lines say what it
@@ -534,6 +538,14 @@ The work, in order
        for nothing (0.27 ms of PGR3's 21 a frame); take its loads out.
        And look at the profile's line "look-aheads' reads ... could not be made": a function it names by the hundred has a rule that follows
        garbage. Take that rule out: the Switch steps over it at a price, Ryujinx ends the game with "Invalid memory access" (port 791).
+     - The run-ahead helper's rules (T14, port 908; on by default, the user 2026-12-18): make them with the predictor, as the
+       prefetch rules above. `python tools/runahead_rules.py --gen app/generated --waits miss_left.txt > run_rules.txt` (miss_left.txt:
+       `tools/miss_left.py`'s output on this game's miss recordings) finds every load that walks an array of pointers in a loop and ranks
+       them by the waits behind them; append its lines (64 at most) to app/src/cpu/hot/prefetch_ahead.txt. A game without `run` rules has
+       no helper. On the console the log's "[runahead] rule N ...: X % found an object" lines say which pay; the helper leaves a rule under
+       10 % alone by itself (memory_runahead_auto_drop): take those out of the file, the posts still cost. Time the whole with the in-run
+       A/B 660 in one build with CMake RENUT_RUNAHEAD_AB_POSTS (posts and asks against nothing): Beautiful Katamari, 39 rules, main
+       -2.6 %, the helper 3.4 % of core 3. Make the rules before the PGO training build: they change the code.
      - Look at the pictures of every emulator run before it counts as a test: Katamari's sat in the save menu for a day, and a crash 150 s into
        the first demo went unseen (port 791). Let an attract loop play by itself, without scripted presses, if the game has one.
      - Where a thread's time goes (port 795, pgr3-nx's tools): `python tools/profile_run_breakdown.py RUN ELF OUT.md` (CPU by core, thread, kind of
@@ -650,6 +662,16 @@ Rules
   the original project's THIRD_PARTY_NOTICES.md credits for the parts grafted. GPL-3.0 where the sources are.
 - Keep docs\ultimate-rebase-plan.md, docs\<SHORT>-ultimate-notes.md, docs\<SHORT>-near-exact.md and a progress log
   current as you go, so the final summary is accurate.
+
+Staying in step with the base, every 2 days (the base and these two prompts keep changing; this keeps every port current
+without anyone having to remember):
+- Once the rebased branch builds and runs, set a recurring timer that brings this session back every 2 days: ask me to create a
+  scheduled task ("every 2 days at 09:00: sync <SHORT> with the ultimate base"), or, while the session stays open, a
+  loop with that interval. Write the timer down in docs/<SHORT>-notes.md so a later session keeps it.
+- Each time it fires, follow docs/syncing-a-port-prompt.md with this port's names filled in: take every base commit
+  since the one in docs/ultimate-sync.md (tools/ult_port_sync.py --range, all of them), do the steps the base's prompts
+  gained since then, regenerate and rebuild what the changes need, check on the PC and in the emulator, record it in
+  docs/ultimate-sync.md, and tell me in one short message. Console steps wait for my word. No push without my say.
 
 When done, report:
 - the base commit the branch is at, that it is the base's newest, and the result of the check above: every commit taken, and

@@ -695,6 +695,12 @@ int32_t BenchFxaaCopy();
 int32_t BenchFsrMasked();
 // FSR 1's sharpening (banjo_renut_upscale_filter 2): renut_fsr_sharpness's stops as RCAS's linear factor.
 float FsrSharpnessLinear();
+// The user (2026-12-18): MAKO Scaler's sharpness (banjo_renut_upscale_filter 6), 0 to 1.
+float MakoSharpness();
+// The user (2026-12-18): MAKO's fast form (renut_mako_fast) and its flat threshold (renut_mako_flat; 0 none).
+bool MakoFastOn();
+bool MakoFp16On();  // renut_mako_fp16 (the deko3d back end's packed-half sum)
+float MakoFlat();
 // pgr4-nx (2026-12-11): renut_fsr_flat (EASU's and RCAS's flat test), renut_fxaa_threshold / _min (FXAA's edge test).
 float FsrFlat();
 // pgr4-nx (2026-12-11): renut_fsr_masked (or renut_diag_bench_cycle "fm:N"): FSR 1 in three passes, its mask.
@@ -713,6 +719,10 @@ int SmaaQuality();
 double SmaaThreshold();
 std::string SmaaAfterPsList();
 std::string DiagSkipPsList();  // nxcaa2014 (2026-12-06): banjo_renut_diag_skip_ps, the A/B targets 400-415's shaders
+// The user (2026-12-18, Katamari): banjo_renut_composite_after_ps's pairs and banjo_renut_ui_follow_ps's list.
+std::string CompositeAfterPsList();
+std::string UiFollowPsList();
+int32_t CompositeMinWidth();  // port 821: banjo_renut_composite_min_width
 std::string SmaaAlsoAfterPsList();  // ssasr-nx (2026-12-01): banjo_renut_smaa_also_after_ps
 int32_t SmaaCompareSeconds();  // banjo_renut_diag_smaa_compare_s
 void CountSkinOnce(uint32_t kind);
@@ -756,7 +766,8 @@ void CountChainReuseN(const uint64_t counts[5][2]);
 // uam's banjo flags (banjo_deko3d_uam_prmt, banjo_deko3d_uam_gvn, banjo_deko3d_uam_uniform_branches,
 // banjo_deko3d_uam_wide_rows); 1471 by default.
 unsigned Deko3DUamFlags();
-// Port 794: uam's second word of switches (1: dFdy as Mesa had it, renut_deko3d_uam_dfdy_exact = false); 0 by default.
+// Port 794: uam's second word of switches (1: dFdy as Mesa had it, renut_deko3d_uam_dfdy_exact = false; 4: no colour-output
+// check, renut_deko3d_uam_final_check = false); 0 by default.
 unsigned Deko3DUamFlags2();
 // banjo_background_compile_core / banjo_deko3d_compile_priority (2026-10-18): the uam thread's core and priority.
 int Deko3DCompileCore();
