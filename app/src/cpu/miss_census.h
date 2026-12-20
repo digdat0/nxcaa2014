@@ -61,7 +61,9 @@ struct RexMissSite {
   const RexMissSite* parent = nullptr;
   uint32_t parent_off = 0, parent_votes = 0, parent_tries = 0, parent_hits = 0;
   uint64_t behind = 0;         // cycles waited behind the pointers this line loaded
-  RexMissLine lines[32];
+  // NCAA 2014-nx (2026-12-20): the 32 lines come from the heap on the first charge (Charge). Held in place, NCAA's 2.3
+  // million sites came to 2.4 GB of .data and Windows would not load a recorder over 2 GB. Read with std::atomic_ref.
+  RexMissLine* lines = nullptr;
   RexMissSite* next = nullptr;
 };
 void RexMissHit(RexMissSite& site, uint32_t ea);

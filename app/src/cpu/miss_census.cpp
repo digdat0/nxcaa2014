@@ -6,6 +6,7 @@
 #include <atomic>
 #include <memory>
 #include <vector>
+#include <span>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 namespace {
 
 using namespace renut::miss;
+constexpr size_t kSiteLines = 32;  // RexMissSite::lines
 
 #ifndef RENUT_MISS_L2_WAYS
 #define RENUT_MISS_L2_WAYS 6
@@ -61,7 +63,8 @@ void Write() {
       std::fprintf(f, " | %d %llu %llu %u %llu %d %llu %llu :", s->usual, (unsigned long long)s->regular, (unsigned long long)(s->behind / kMemoryCycles), s->link,
                    (unsigned long long)s->chained, s->value_step, (unsigned long long)s->value_regular,
                    (unsigned long long)(s->gap / (s->gaps ? s->gaps : 1)));
-      for (const RexMissLine& l : s->lines)
+      if (const RexMissLine* ls = std::atomic_ref(s->lines).load(std::memory_order_acquire))
+      for (const RexMissLine& l : std::span(ls, kSiteLines))
         if (l.misses >= kMemoryCycles)
           std::fprintf(f, " %d %llu %llu %u", int(l.off), (unsigned long long)(l.misses / kMemoryCycles), (unsigned long long)(l.lead / l.misses), l.by->id);
       std::fputs(" |", f);
@@ -95,8 +98,14 @@ void Charge(const Source& from, const RexMissSite* by, uint64_t cycles) {
   if (!from.site) return;
   RexMissSite& s = *from.site;
   s.behind += cycles;
-  RexMissLine* low = &s.lines[0];
-  for (RexMissLine& q : s.lines) {
+  RexMissLine* ls = std::atomic_ref(s.lines).load(std::memory_order_acquire);
+  if (!ls) {  // the first charge: the lines from the heap, whichever thread wins keeps its own
+    RexMissLine* fresh = new RexMissLine[kSiteLines];
+    if (std::atomic_ref(s.lines).compare_exchange_strong(ls, fresh, std::memory_order_acq_rel)) ls = fresh;
+    else delete[] fresh;
+  }
+  RexMissLine* low = &ls[0];
+  for (RexMissLine& q : std::span(ls, kSiteLines)) {
     if (q.off == from.off && q.by == by) {
       q.misses += cycles;
       q.lead += cycles * from.lead;
