@@ -40,7 +40,12 @@
 #include "renut_engine/gpu/render/textures.h"  // port 618: NoteResolvedTextureVa
 #include "renut_engine/gpu/backend/video.h"
 #include "profiler/profiler.h"  // katamari-nx: the frame boundary at Present
+#include "renut_engine/gpu/banjo_renut_tuning.h"  // ncaa_draw_skip: g_ab_off_plain
+#include "renut_engine/gpu/banjo_renut_checks.h"  // ncaa_midframe_kick_draws: QueueKickFlush
 #include <atomic>
+#include <string>
+#include <utility>
+#include <rex/logging.h>
 #include <rex/cvar.h>
 
 // deadpool-nx (2026-11-17, its checkpoint 8c90b5ca): D3DDevice_DrawIndexedVerticesUP below.
@@ -61,6 +66,40 @@ REXCVAR_DEFINE_BOOL(ncaa_renut_composite_readback, true, "Banjo/Enhancements",
                     "ncaa-nx: the textures the game composes while loading (field, uniform and crowd art) are written back "
                     "to guest memory after their resolve, as the game's CPU compresses them. false: they stay on the GPU "
                     "(black field)");
+
+// ncaa-nx (2026-12-18, the user: "we can lower resolution of crowd if that helps"): first what the crowd costs. The
+// game's own draw switches (a byte struct at [[0x83E9AD04]], names from sub_82ACD8B8; 0 = the game skips that part),
+// set to 0 at each Present. Names: clusters crowd field seats sideline stadium sun. A/B 732 (banjo_renut_ab_target):
+// the B half puts the game's values back, so the GPU profile splits the cost by half. Changes the picture: a test.
+REXCVAR_DEFINE_STRING(ncaa_draw_skip, "", "NCAA",
+                      "Test (changes the picture): the game's draw switches turned off, a comma list of clusters, crowd, "
+                      "field, seats, sideline, stadium, sun. Empty: none. In-run A/B 732")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+// nxcaa2014 (2026-12-19, mid-frame GPU submission): NCAA kicks its ring only at the Swap, so the frame's command lists
+// never end at a kick ("submitted at a kick 0") and the GPU gets the whole frame at the present. Every N draws the game
+// thread now queues what a game kick queues (the deferred vertices, the vertex and texture fills, Video::KickLocked),
+// without the kick's fence: the list ends there once it holds a piece (banjo_deko3d_progressive_submit) and goes to the
+// GPU at the next such kick. The same commands in the same order. In-run A/B 733: the off half adds no kicks.
+REXCVAR_DEFINE_INT32(ncaa_midframe_kick_draws, 0, "NCAA",
+                     "Mid-frame GPU submission: every N game draws a kick is queued as the game's own kicks are, so "
+                     "the GPU starts the frame while the rest is still recorded. 0: off (the frame goes at the present). "
+                     "Same pixels. In-run A/B 733")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+namespace {
+void NcaaMidFrameKick(u32 device) {
+  static const int32_t every = REXCVAR_GET(ncaa_midframe_kick_draws);
+  static int32_t count = 0;  // the game's render thread only
+  if (every <= 0 || ++count < every)
+    return;
+  count = 0;
+  if (banjo::renut_gpu::g_ab_off_plain == 733)
+    return;
+  renut::gpu::FlushDeferredVertices(device);
+  banjo::renut_gpu::checks::QueueKickFlush();
+}
+}  // namespace
 
 using namespace renut::gpu;
 
@@ -157,8 +196,10 @@ void D3DDevice_DrawVertices_hook(u32 device, u32 primitive, u32 start_vertex, u3
   call.count = vertex_count;
   if (IsRecordingCommandBuffer(device))
     RecordDraw(device, call, 0, 0);
-  else
+  else {
     QueueDraw(device, call, 0, 0);
+    NcaaMidFrameKick(device);  // nxcaa2014 (2026-12-19): mid-frame GPU submission
+  }
 }
 
 // void D3DDevice_DrawIndexedVertices(D3DDevice*, D3DPRIMITIVETYPE, INT BaseVertexIndex,
@@ -175,8 +216,10 @@ void D3DDevice_DrawIndexedVertices_hook(u32 device, u32 primitive, u32 base_vert
   call.count = index_count;
   if (IsRecordingCommandBuffer(device))
     RecordDraw(device, call, 0, 0);
-  else
+  else {
     QueueDraw(device, call, 0, 0);
+    NcaaMidFrameKick(device);  // nxcaa2014 (2026-12-19): mid-frame GPU submission
+  }
 }
 
 // void D3DDevice_DrawIndexedTessellatedVertices(D3DDevice*, D3DTESSPRIMITIVETYPE,
@@ -635,6 +678,53 @@ void D3DDevice_EndExport_hook(u32 device, u32 index, u32 resource, u32 flags) {
 // resolved into the automatic front buffer, then Swap. N&B creates its device
 // without an automatic front buffer, so its callers (XUI, the threaded movie
 // player) have nothing to resolve to.
+// ncaa_draw_skip (above): the offsets of the named switches, and the game's own values to put back.
+void NcaaDrawSkip() {
+  struct State {
+    std::vector<u32> offsets;
+    u8 saved[32] = {};
+    bool have[32] = {};
+    int last = -1;
+  };
+  static State s = [] {
+    State st;
+    static const std::pair<const char *, u32> kNames[] = {{"clusters", 1}, {"crowd", 4}, {"field", 5}, {"seats", 16},
+                                                          {"sideline", 17}, {"stadium", 18}, {"sun", 20}};
+    const std::string list = REXCVAR_GET(ncaa_draw_skip);
+    for (const auto &[name, off] : kNames)
+      if (list.find(name) != std::string::npos)
+        st.offsets.push_back(off);
+    if (!st.offsets.empty())
+      REXLOG_INFO("[ncaa] ncaa_draw_skip: {} switch(es) off ({}); A/B 732 puts them back in the B half",
+                  st.offsets.size(), list);
+    return st;
+  }();
+  if (s.offsets.empty())
+    return;
+  const auto *root = GuestPtr<const be_u32>(0x83E9AD04u);
+  const u32 p = root ? u32(*root) : 0;
+  const auto *inner = p ? GuestPtr<const be_u32>(p) : nullptr;
+  const u32 base = inner ? u32(*inner) : 0;
+  u8 *bytes = base ? GuestPtr<u8>(base) : nullptr;
+  if (!bytes)
+    return;
+  const bool skip = banjo::renut_gpu::g_ab_off_plain != 732;
+  for (const u32 off : s.offsets) {
+    if (!s.have[off] && bytes[off] != 0) {
+      s.saved[off] = bytes[off];
+      s.have[off] = true;
+    }
+    if (skip)
+      bytes[off] = 0;
+    else if (s.have[off])
+      bytes[off] = s.saved[off];
+  }
+  if (int(skip) != s.last) {
+    s.last = int(skip);
+    REXLOG_INFO("[ncaa] ncaa_draw_skip: {}", skip ? "off (skipped)" : "on (the game's values)");
+  }
+}
+
 void D3DDevice_Present_hook(u32 device) {
   native::Device d = native::DeviceAt(device);
   if (!d)
@@ -676,6 +766,9 @@ void D3DDevice_SetPixelShader_hook(u32 device, u32 shader) {
 }
 
 } // namespace
+
+// ncaa_draw_skip: called at each game Swap (hooks/device.cpp); NCAA never calls Present, so the call is there.
+void NcaaDrawSkipFrame() { NcaaDrawSkip(); }
 
 BANJO_RENUT_HOOK(sub_8246A868, D3DDevice_DrawVertices_hook);  // ncaa: Katamari sub_824D9D08; HAND | D3DDevice_DrawVertices  // katamari-nx: N&B sub_821FB880, signature 0.90 (next 0.77)
 BANJO_RENUT_HOOK(sub_82469D98, D3DDevice_DrawIndexedVertices_hook);  // ncaa: Katamari sub_824DA0F0; HAND | D3DDevice_DrawIndexedVertices  // katamari-nx: N&B sub_8263F358, signature 0.87 (next 0.78)

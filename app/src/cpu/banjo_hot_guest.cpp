@@ -384,7 +384,49 @@ void Checked(bool same, uint32_t e1) {
 }  // namespace banjo::hot::merged_loads
 #endif
 
+// ncaa (2026-12-18): the draw census (cpu/hot/banjo_hand_natives.h, namespace census).
+REXCVAR_DEFINE_BOOL(ncaa_draw_census, false, "NCAA/Diagnostics",
+                    "Diagnostic: count how often the engine's per-draw functions on the draw-submitting thread get the "
+                    "same inputs as their previous call (a \"[census]\" line every 10 s). Only in a build whose hand.txt "
+                    "lists the probes; costs a little CPU while on")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
 namespace banjo::hand {
+namespace census {
+bool On() {
+  static const bool on = REXCVAR_GET(ncaa_draw_census);
+  return on;
+}
+Probe g_probes[kProbes];
+std::atomic<uint64_t> g_view_calls{0}, g_view_same{0};
+ViewState g_view;
+
+// Every 10 s (Report): one line per probe that was reached, the counts of the last 10 s.
+void ReportLines() {
+  if (!On()) return;
+  static uint64_t last[kProbes][4] = {}, last_view[2] = {};
+  for (uint32_t k = 0; k < kProbes; ++k) {
+    Probe& p = g_probes[k];
+    const uint64_t now[4] = {p.calls.load(std::memory_order_relaxed), p.args_same.load(std::memory_order_relaxed),
+                             p.args_and_object_same.load(std::memory_order_relaxed),
+                             p.other_thread.load(std::memory_order_relaxed)};
+    const uint64_t calls = now[0] - last[k][0];
+    if (calls || now[3] != last[k][3])
+      REXLOG_INFO("[census] sub_{:08X}: {} calls in 10 s on its thread, args same as the previous call {} ({:.1f} %), "
+                  "args and the object at r3 same {} ({:.1f} %); {} calls from other threads",
+                  kProbeAddr[k], calls, now[1] - last[k][1], calls ? 100.0 * double(now[1] - last[k][1]) / calls : 0.0,
+                  now[2] - last[k][2], calls ? 100.0 * double(now[2] - last[k][2]) / calls : 0.0, now[3] - last[k][3]);
+    std::memcpy(last[k], now, sizeof now);
+  }
+  const uint64_t vc = g_view_calls.load(std::memory_order_relaxed), vs = g_view_same.load(std::memory_order_relaxed);
+  if (vc != last_view[0])
+    REXLOG_INFO("[census] sub_{:08X} (camera constants): {} calls in 10 s, the three matrices and the buffered flag "
+                "same as the previous call {} ({:.1f} %)",
+                kViewAddr, vc - last_view[0], vs - last_view[1], 100.0 * double(vs - last_view[1]) / double(vc - last_view[0]));
+  last_view[0] = vc;
+  last_view[1] = vs;
+}
+}  // namespace census
 
 uint8_t g_state[kNatives] = {};
 
@@ -1443,6 +1485,7 @@ void ForEachKey(void (*row)(void* user, const char* key, bool own), void* user) 
 }
 
 void Report() {
+  ::banjo::hand::census::ReportLines();  // ncaa (2026-12-18): the draw census, when on
 #if BANJO_HOT_IN_PLACE
   // Port 81: nothing is counted in place (no hook: no guard, no counting form). The start-up notes said what the build
   // has; they come here if the "[enhancements]" line never ran.

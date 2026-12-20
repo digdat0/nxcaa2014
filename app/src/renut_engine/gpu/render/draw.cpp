@@ -29983,13 +29983,42 @@ inline bool GearsFusedFp10On() {
   static const bool on = REXCVAR_GET(gears_fused_fp10_resolve);
   return on;
 }
+// nxcaa-nx (2026-12-18, nxcaa_fused_fp10_exact, A/B 731): port 507's encode only where it writes the same bits as the
+// carry and the copy. NCAA's scene is drawn to a 7e3 view (RGBA16F) and resolved each frame through its 2_10_10_10 view:
+// the carry (0.74 ms of GPU) and the copy (0.62 ms) in the 12_resolve_split frame. The encode is the carry's own
+// arithmetic (view_fp10_encode_1x_ps: the same Encode7e3 of the same texel, scale 1), so with a destination of the
+// carried target's format, R10G10B10A2_UNORM, and no exponent bias on the resolve, the destination's texels are the
+// carried target's, alpha rounded to 2 bits by the same format conversion. Otherwise carried and copied as before.
+REXCVAR_DEFINE_BOOL(nxcaa_fused_fp10_exact, false, "Banjo/Renut",
+                    "NCAA: a resolve of a 2_10_10_10 view whose 7e3 view was drawn after it encodes straight into the "
+                    "destination (gears_fused_fp10_resolve's draw) only where that is bit-exact: a R10G10B10A2 "
+                    "destination and no exponent bias. Same pixels; in-run A/B 731")
+    .lifecycle(::rex::cvar::Lifecycle::kInitOnly);
+inline bool NxcaaFusedFp10ExactOn() {
+  static const bool on = REXCVAR_GET(nxcaa_fused_fp10_exact);
+  return on && banjo::renut_gpu::g_ab_off_plain != 731;
+}
+struct NxcaaFusedFp10Stats {
+  uint64_t fused = 0, wrong_format = 0, biased = 0;
+} g_nxcaa_fused;
+void NxcaaFusedFp10Note(int what, const HostSurface *surface, const HostTexture *dest, int exp_bias) {
+  (what == 0 ? g_nxcaa_fused.fused : what == 1 ? g_nxcaa_fused.wrong_format : g_nxcaa_fused.biased)++;
+  static uint32_t logged = 0;
+  if (what != 0 && LogLimited(logged, 6))
+    RGPU_INFO("[renut] nxcaa_fused_fp10_exact: carried as before ({}): {}x{} target format {} -> destination {}x{} host "
+              "format {}, exponent bias {}; so far {} encoded, {} other formats, {} biased",
+              what == 1 ? "destination format" : "exponent bias", surface->width, surface->height, int(surface->format),
+              dest->width, dest->height, int(dest->host_format), exp_bias, g_nxcaa_fused.fused,
+              g_nxcaa_fused.wrong_format, g_nxcaa_fused.biased);
+}
 
 // The 7e3 view to encode from, or null (then the view is carried as before). Only a whole single-sampled 2D level 0
 // destination, a source not handed over, a 7e3 view of the same scale at least as large, written after the source.
 HostSurface *FusedEncodeSourceLocked(HostSurface *surface, const HostTexture *dest, uint32_t dest_level,
                                      uint32_t dest_slice) {
   auto &s = State();
-  if (!GearsFusedFp10On() || dest_level != 0 || dest_slice != 0 || !s.view_fp10_encode_ps || !dest || !dest->texture ||
+  if (!(GearsFusedFp10On() || NxcaaFusedFp10ExactOn()) || dest_level != 0 || dest_slice != 0 || !s.view_fp10_encode_ps ||
+      !dest || !dest->texture ||
       !dest->render_target || dest->dimension != TextureDimension::Tex2D || dest->stacked || surface->handed ||
       surface->samples != plume::RenderSampleCount::COUNT_1)
     return nullptr;
@@ -30009,6 +30038,13 @@ HostSurface *FusedEncodeSourceLocked(HostSurface *surface, const HostTexture *de
       latest->samples != plume::RenderSampleCount::COUNT_1 || latest->scale.Factor() != surface->scale.Factor() ||
       latest->width < surface->width || latest->height < surface->height)
     return nullptr;
+  // nxcaa_fused_fp10_exact: the destination holds what the carried target would (its format); the bias is checked
+  // by the caller, which knows it.
+  if (!GearsFusedFp10On() && (surface->format != plume::RenderFormat::R10G10B10A2_UNORM ||
+                              dest->host_format != plume::RenderFormat::R10G10B10A2_UNORM)) {
+    NxcaaFusedFp10Note(1, surface, dest, 0);
+    return nullptr;
+  }
   return latest;
 }
 
@@ -31353,6 +31389,14 @@ static void ResolveTargetsLockedImpl(const u32 *targets, u32 flags, const ClearR
       // copy_dest_exp_bias).
       const int exp_bias = banjo::renut_gpu::ResolveExpBiasOn() ? int(int32_t(flags) >> 26) : 0;
       const float exp_scale = std::ldexp(1.0f, exp_bias);
+      // nxcaa-nx (nxcaa_fused_fp10_exact): a biased resolve scales the encode's alpha unquantised: carried as before.
+      if (fused_from && exp_bias != 0 && !GearsFusedFp10On()) {
+        NxcaaFusedFp10Note(2, surface, dest, exp_bias);
+        fused_from = nullptr;
+        SyncColorViewLocked(surface);
+      } else if (fused_from && !GearsFusedFp10On()) {
+        NxcaaFusedFp10Note(0, surface, dest, 0);
+      }
       uint64_t sig = fits ? ResolveSignature(surface, src, dest_x, dest_y, dest_level, dest_slice) : 0;
       if (sig && exp_bias)
         sig ^= (uint64_t(uint32_t(exp_bias) & 63u) + 1u) * 0x9E3779B97F4A7C15ull;  // a biased resolve is another one

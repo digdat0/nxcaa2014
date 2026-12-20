@@ -194,7 +194,27 @@ thread_local Totals* t_totals = nullptr;
 
 thread_local RexMissSite* rex_miss_last = nullptr;
 
+// NCAA 2014-nx (2026-12-19): the model waits, off, until logs/miss_on (or logs/miss_trace.go) appears, so that the menus
+// run at the plain build's speed and only the busy place pays for the model. Looked for every 2^20th access a thread makes.
+static std::atomic<bool> g_model_on{false};
+thread_local uint32_t t_model_check = 0;
+static bool ModelOn() {
+  if (g_model_on.load(std::memory_order_relaxed)) return true;
+  if ((++t_model_check & 0xFFFFFu) == 0) {
+    for (const char* name : {"logs/miss_on", "logs/miss_trace.go"}) {
+      if (std::FILE* f = std::fopen(name, "r")) {
+        std::fclose(f);
+        g_model_on.store(true, std::memory_order_relaxed);
+        std::fprintf(stderr, "[miss] the model is on (%s)\n", name);
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 void RexMissLoaded(RexMissSite& s, uint32_t ea, uint32_t value) {
+  if (!g_model_on.load(std::memory_order_relaxed)) return;
   const int32_t d = int32_t(ea - s.last_ea);
   if (d == s.step && d != 0) ++s.regular;
   if (d == s.usual) {
@@ -257,8 +277,9 @@ void RexMissLoaded(RexMissSite& s, uint32_t ea, uint32_t value) {
 }
 
 void RexMissHit(RexMissSite& s, uint32_t ea) {
-  ++s.n;
   rex_miss_last = &s;
+  if (!ModelOn()) return;
+  ++s.n;
   TraceAccess(s, ea, 0);
   Thread<Tag>& t = t_time;
   if (!t_totals) {
@@ -300,6 +321,7 @@ void RexMissPrefetchFar(uint32_t ea) { t_time.PrefetchFar(SharedL2(), ea); }
 void RexMissPrefetch(uint32_t ea) { t_time.Prefetch(SharedL2(), ea); }
 
 void RexMissDcbt(RexMissSite& s, uint32_t ea) {
+  if (!g_model_on.load(std::memory_order_relaxed)) return;
   TraceAccess(s, ea, 2);
   RexMissPrefetch(ea);
   RexMissPrefetch(ea + 64);

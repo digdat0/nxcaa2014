@@ -79,6 +79,7 @@ REXCVAR_DEFINE_BOOL(ncaa_swap_thread_off_render_core, true, "NCAA",
 void renutFrameLimit();  // katamari_keys.cpp: the player's frame_cap
 void renutSetPresentationInterval(uint32_t interval);  // katamari_keys.cpp (pgr3-nx): frame_cap "Game"
 extern std::atomic<uint64_t> g_banjo_game_frames;  // katamari_keys.cpp: game frames swapped (D3DDevice_Swap_hook)
+void NcaaDrawSkipFrame();  // hooks/draw.cpp: ncaa_draw_skip, the game's draw switches
 
 // Port 169 (from fnxf_xiii): see D3DDevice_Swap_hook. Accuracy, so off by default.
 REXCVAR_DEFINE_BOOL(banjo_renut_scaler_crop, false, "Banjo/Enhancements",
@@ -1105,6 +1106,7 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
   // here rather than in the Present hook (hooks/draw.cpp, which ends in this hook through native::Swap): Blur swaps
   // without Present, so the count stayed 0 and the video never got its first frame (no file in any Ryujinx run).
   g_banjo_game_frames.fetch_add(1, std::memory_order_relaxed);
+  NcaaDrawSkipFrame();
   rex::latency::NoteGuestSwap();  // banjo-nx (2026-10-19, input latency): the probe
   const uint64_t swap_ordinal = rex::latency::SwapCount();
   FlushDeferredVertices(device_va);

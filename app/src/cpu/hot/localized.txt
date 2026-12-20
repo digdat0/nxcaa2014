@@ -1,1 +1,6 @@
-# NCAA 2014-nx: localized native copies (empty until this game's profiles).
+# NCAA 2014-nx: localized native copies.
+# 2026-12-18: tried giving the two hand.txt functions their own copies (82467FD8 per-draw view constants, 82469110
+# per-slot flush), with the census probes of ncaa_draw_census. On the console the 3D scene drew all white
+# (out/console_tests/8_census): the probe on 82468FA0 gave that function a copy, its callers inlined the copy, and
+# Renut's hook on it (hooks/state.cpp, GpuLoadShaderConstants_hook: the camera matrices into the device) never ran.
+# Never give a copy to a function Renut hooks. Taken out again: the release state (no lines here).

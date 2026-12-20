@@ -35,6 +35,7 @@
 // read every other source's addresses as hooked functions; these four are hooked, by app/src/cpu/hot/localized.txt).
 #pragma once
 
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -952,6 +953,105 @@ template <class S>
 
 }  // namespace n_rex_XAudioMixFrameBufferChannel
 
+// ncaa (2026-12-18): the draw census (ncaa_draw_census, off by default; banjo_hot_guest.cpp reports it every 10 s).
+// Does the draw-submitting thread hand the engine's per-draw functions the same inputs again and again? If so, their
+// results can be remembered (exact: same inputs, same outputs). Per probed function: calls, calls whose r3-r6 equal
+// the previous call's, and of those the calls whose object at r3 (its first 128 bytes) is unchanged too. Only the
+// first thread to call a function is followed (its later calls from other threads are counted apart), so the
+// comparisons are always against that thread's own previous call. Approximate by design: nothing is locked.
+namespace census {
+bool On();  // ncaa_draw_census (banjo_hot_guest.cpp), read once
+enum : uint32_t {
+  kP8246A470, kP82469370, kP8246B6C8, kP82466300, kP82472880, kP82469748, kP8247C648, kP8246D838, kP82467DB8,
+  kP8245EAE0, kP82469998, kP8245BC48, kP82468FA0, kProbes
+};
+struct Probe {
+  std::atomic<uint64_t> owner{0};
+  std::atomic<uint64_t> calls{0}, other_thread{0}, args_same{0}, args_and_object_same{0};
+  uint64_t args[4] = {};
+  uint8_t object[128] = {};
+  bool valid = false;
+};
+extern Probe g_probes[kProbes];
+inline constexpr uint32_t kProbeAddr[kProbes] = {0x8246A470u, 0x82469370u, 0x8246B6C8u, 0x82466300u, 0x82472880u,
+                                                 0x82469748u, 0x8247C648u, 0x8246D838u, 0x82467DB8u, 0x8245EAE0u,
+                                                 0x82469998u, 0x8245BC48u, 0x82468FA0u};
+inline constexpr uint32_t kViewAddr = 0x82467FD8u;
+// The camera constants' own census (in n_82467FD8::Native): calls, and calls whose three input matrices (and the
+// buffered flag) equal the previous call's.
+extern std::atomic<uint64_t> g_view_calls, g_view_same;
+// The camera census's state (one for every instantiation of the native, so all its call sites compare alike).
+struct ViewState {
+  std::atomic<uint64_t> owner{0};
+  uint8_t last[3 * 64 + 4] = {};
+  bool valid = false;
+};
+extern ViewState g_view;
+
+[[gnu::always_inline]] inline uint64_t Thread() {
+#if defined(__aarch64__)
+  return uint64_t(__builtin_thread_pointer());
+#else
+  return 1;
+#endif
+}
+// A guest address whose 128 bytes a probe may read: the heap's and the physical views' ranges the game's objects use.
+[[gnu::always_inline]] inline bool Readable(uint32_t ea) {
+  return ea >= 0x40000000u && ea <= 0xFFFFFF00u && (ea & 3u) == 0;
+}
+template <uint32_t P>
+[[gnu::noinline, gnu::cold]] void Count(PPCContext& ctx, uint8_t* base) {
+  Probe& p = g_probes[P];
+  const uint64_t me = Thread();
+  uint64_t owner = p.owner.load(std::memory_order_relaxed);
+  if (owner == 0 && p.owner.compare_exchange_strong(owner, me, std::memory_order_relaxed)) owner = me;
+  if (owner != me) {
+    p.other_thread.fetch_add(1, std::memory_order_relaxed);
+    return;
+  }
+  p.calls.fetch_add(1, std::memory_order_relaxed);
+  const uint64_t a[4] = {ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32};
+  const bool same_args = p.valid && std::memcmp(a, p.args, sizeof a) == 0;
+  std::memcpy(p.args, a, sizeof a);
+  const uint32_t obj = ctx.r3.u32;
+  if (Readable(obj)) {
+    const uint8_t* src = base + obj;
+    if (same_args) {
+      p.args_same.fetch_add(1, std::memory_order_relaxed);
+      if (std::memcmp(src, p.object, 128) == 0) p.args_and_object_same.fetch_add(1, std::memory_order_relaxed);
+    }
+    std::memcpy(p.object, src, 128);
+  } else if (same_args) {
+    p.args_same.fetch_add(1, std::memory_order_relaxed);
+  }
+  p.valid = true;
+}
+}  // namespace census
+
+// The probes themselves (hand.txt `prefetch`: they always decline, so the generated copy runs every call).
+#define NCAA_CENSUS_PROBE(addr)                                                                               \
+  namespace n_##addr {                                                                                        \
+  template <class S>                                                                                          \
+  [[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, [[maybe_unused]] S& s) { \
+    if (census::On()) [[unlikely]] census::Count<census::kP##addr>(ctx, base);                               \
+    return false;                                                                                             \
+  }                                                                                                           \
+  }
+NCAA_CENSUS_PROBE(8246A470)
+NCAA_CENSUS_PROBE(82469370)
+NCAA_CENSUS_PROBE(8246B6C8)
+NCAA_CENSUS_PROBE(82466300)
+NCAA_CENSUS_PROBE(82472880)
+NCAA_CENSUS_PROBE(82469748)
+NCAA_CENSUS_PROBE(8247C648)
+NCAA_CENSUS_PROBE(8246D838)
+NCAA_CENSUS_PROBE(82467DB8)
+NCAA_CENSUS_PROBE(8245EAE0)
+NCAA_CENSUS_PROBE(82469998)
+NCAA_CENSUS_PROBE(8245BC48)
+NCAA_CENSUS_PROBE(82468FA0)
+#undef NCAA_CENSUS_PROBE
+
 // sub_82467FD8 (NCAA 2014): the per-draw camera constants. Loads three matrices A, B, C through three globals, and
 // uploads 36 vectors: (A*B)*C, C, B, inv(B), inv(C), inv(B) transposed, A, A*B, inv(A) transposed. The recompiled
 // function passes each matrix to the inverse through guest memory and r4-r10, and keeps every result on its stack;
@@ -1015,6 +1115,26 @@ template <class C, class S>
   Load4(base, REX_LOAD_D_U32(owner_a, 76), a);
   Load4(base, REX_LOAD_D_U32(owner_b, 76), b);
   Load4(base, REX_LOAD_D_U32(owner_c, 76), c);
+  if (census::On()) [[unlikely]] {
+    // ncaa (2026-12-18): are the three matrices (and the buffered flag) the previous call's? Followed on one thread.
+    census::ViewState& v = census::g_view;
+    const uint64_t me = census::Thread();
+    uint64_t o = v.owner.load(std::memory_order_relaxed);
+    if (o == 0 && v.owner.compare_exchange_strong(o, me, std::memory_order_relaxed)) o = me;
+    if (o == me) {
+      uint8_t now[3 * 64 + 4];
+      std::memcpy(now, a, 64);
+      std::memcpy(now + 64, b, 64);
+      std::memcpy(now + 128, c, 64);
+      const uint32_t flag = REX_LOAD_D_U32(kGlobals, 3200);
+      std::memcpy(now + 192, &flag, 4);
+      census::g_view_calls.fetch_add(1, std::memory_order_relaxed);
+      if (v.valid && std::memcmp(now, v.last, sizeof now) == 0)
+        census::g_view_same.fetch_add(1, std::memory_order_relaxed);
+      std::memcpy(v.last, now, sizeof now);
+      v.valid = true;
+    }
+  }
   ctx.fpscr.enableFlushMode();
   Row<true, false>(a[0], b, ab[0]);
   Row<false, false>(a[1], b, ab[1]);
