@@ -1432,9 +1432,9 @@ const char *AbName(int target) {
   case 413: return "DIAG skip PS #0-4 together (post chain); also pgr3_fills_off_thread";
   case 414: return "DIAG skip colour resolves (no copy)";
   case 415: return "DIAG skip depth resolves";
-  case 731: return "nxcaa_fused_fp10_exact";
-  case 732: return "ncaa_draw_skip (off half: the game's values)";
-  case 733: return "ncaa_midframe_kick_draws";
+  case 901: return "nxcaa_fused_fp10_exact";
+  case 902: return "ncaa_draw_skip (off half: the game's values)";
+  case 903: return "ncaa_midframe_kick_draws";
   case 1: return "banjo_renut_precise_barriers";
   // renut-ultimate (2026-12-18): the host30 groups (host30_ab.h), for a steady scene.
   case 682: return "host30 split: switches and bytes from lines (724, 726, 728, 730, 732, 733)";

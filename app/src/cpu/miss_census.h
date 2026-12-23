@@ -21,6 +21,16 @@
 #pragma once
 #if defined(RENUT_MISS_CENSUS)
 #include <cstdint>
+#include <atomic>
+#include <mutex>
+
+// Only the PC recorder uses this scope. A host CAS cannot notice that a
+// free-list head was popped and pushed back during the PPC reservation.
+std::mutex& RexPoolLock(uint32_t head);
+#define NCAA_POOL_SCOPE(head) std::lock_guard ncaa_pool_guard(RexPoolLock(head))
+extern std::atomic<bool> rex_miss_on;
+extern thread_local const uint8_t* rex_miss_address;
+#define REX_RECORDING() __builtin_expect(rex_miss_on.load(std::memory_order_relaxed), 0)
 
 #include <simde/x86/sse4.1.h>
 
@@ -73,17 +83,21 @@ void RexMissLoaded(RexMissSite& site, uint32_t ea, uint32_t value);
 // stores through the 0xE0000000 view land a page off on Windows, which the first census run's torn title picture showed).
 extern thread_local RexMissSite* rex_miss_last;  // the last site that went through the model
 #define REX_MISS_STORE_(T, SWAP, ea, y) ({ static RexMissSite rex_ms_{__FILE__, __LINE__, true}; const T rex_mv_ = (T)SWAP(y); \
-                                           const u32 rex_mea_ = (u32)(ea); RexMissHit(rex_ms_, rex_mea_); \
+                                           const u32 rex_mea_ = (u32)(ea); const bool active_ = REX_RECORDING(); if (active_) RexMissHit(rex_ms_, rex_mea_); \
                                            REX_GUEST_VOLATILE T* const rex_mp_ = (REX_GUEST_VOLATILE T*)(base + rex_mea_ + REX_PHYS_HOST_OFFSET(rex_mea_)); \
-                                           rex_ms_.silent += *rex_mp_ == rex_mv_; *rex_mp_ = rex_mv_; })
+                                           if (active_) std::atomic_ref(rex_ms_.silent).fetch_add(*rex_mp_ == rex_mv_, std::memory_order_relaxed); *rex_mp_ = rex_mv_; })
 // A vector store takes its address through REX_RAW_ADDR like a vector load: the store itself tells which it was.
 [[gnu::always_inline]] static inline void rex_miss_store_v_(const uint8_t* base, simde__m128i* p, simde__m128i v) {
-  if ((size_t)((const uint8_t*)p - base) < 0x100002000ull) rex_miss_last->store = true;
-  if (rex_miss_last->store && simde_mm_movemask_epi8(simde_mm_cmpeq_epi8(*p, v)) == 0xFFFF) ++rex_miss_last->silent;
+  if (REX_RECORDING() && rex_miss_last &&
+      reinterpret_cast<const uint8_t*>(p) == rex_miss_address) {
+    rex_miss_last->store = true;
+    if (simde_mm_movemask_epi8(simde_mm_cmpeq_epi8(*p, v)) == 0xFFFF)
+      std::atomic_ref(rex_miss_last->silent).fetch_add(1, std::memory_order_relaxed);
+  }
   simde_mm_store_si128(p, v);
 }
 #define REX_MISS_(ea) ({ static RexMissSite rex_ms_{__FILE__, __LINE__}; const u32 rex_mea_ = (u32)(ea); \
-                         RexMissHit(rex_ms_, rex_mea_); (size_t)rex_mea_ + REX_PHYS_HOST_OFFSET(rex_mea_); })
+                         if (REX_RECORDING()) RexMissHit(rex_ms_, rex_mea_); (size_t)rex_mea_ + REX_PHYS_HOST_OFFSET(rex_mea_); })
 #undef REX_LOAD_U8
 #undef REX_LOAD_U16
 #undef REX_LOAD_U32
@@ -91,9 +105,9 @@ extern thread_local RexMissSite* rex_miss_last;  // the last site that went thro
 #define REX_LOAD_U8(x) (*(REX_GUEST_VOLATILE u8*)(base + REX_MISS_(x)))
 #define REX_LOAD_U16(x) __builtin_bswap16(*(REX_GUEST_VOLATILE u16*)(base + REX_MISS_(x)))
 #define REX_LOAD_U32(x) ({ static RexMissSite rex_ms_{__FILE__, __LINE__}; const u32 rex_mea_ = (u32)(x); \
-                           RexMissHit(rex_ms_, rex_mea_); \
+                           const bool active_ = REX_RECORDING(); if (active_) RexMissHit(rex_ms_, rex_mea_); \
                            const u32 rex_mv_ = __builtin_bswap32(*(REX_GUEST_VOLATILE u32*)(base + rex_mea_ + REX_PHYS_HOST_OFFSET(rex_mea_))); \
-                           RexMissLoaded(rex_ms_, rex_mea_, rex_mv_); rex_mv_; })
+                           if (active_) RexMissLoaded(rex_ms_, rex_mea_, rex_mv_); rex_mv_; })
 #define REX_LOAD_U64(x) __builtin_bswap64(*(REX_GUEST_VOLATILE u64*)(base + REX_MISS_(x)))
 #undef REX_LOAD_D_U8
 #undef REX_LOAD_D_U16
@@ -125,11 +139,12 @@ extern thread_local RexMissSite* rex_miss_last;  // the last site that went thro
 #define REX_STORE_D_U64(r, d, y) REX_STORE_U64((u32)(r) + (d), y)
 // Vector accesses, dcbz and the atomics.
 #undef REX_RAW_ADDR
-#define REX_RAW_ADDR(x) (base + REX_MISS_(x))
+#define REX_RAW_ADDR(x) ({ auto* const rex_raw_ = base + REX_MISS_(x); \
+                            if (REX_RECORDING()) rex_miss_address = rex_raw_; rex_raw_; })
 // The game's own prefetches (dcbt, dcbtst): the 128 bytes of the 360's line, both halves; nothing waits for them.
 void RexMissPrefetch(uint32_t ea);
 #undef REX_PREFETCH
 void RexMissDcbt(RexMissSite& site, uint32_t ea);
-#define REX_PREFETCH(x, write) ({ static RexMissSite rex_ms_{__FILE__, __LINE__}; RexMissDcbt(rex_ms_, (u32)(x) & ~127u); })
+#define REX_PREFETCH(x, write) ({ static RexMissSite rex_ms_{__FILE__, __LINE__}; const u32 line_ = (u32)(x) & ~127u; if (REX_RECORDING()) RexMissDcbt(rex_ms_, line_); })
 #define simde_mm_store_si128(p, v) rex_miss_store_v_(base, (simde__m128i*)(p), (v))
 #endif

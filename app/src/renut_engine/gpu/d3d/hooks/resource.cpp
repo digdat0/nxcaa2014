@@ -18,6 +18,9 @@
  * D3D does; the GPU cache flushes they would queue are left out (the host
  * reads guest memory directly).
  */
+#if defined(SSASR_NO_AB)
+#include "renut_engine/gpu/ssasr_no_ab.h"
+#endif
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -76,7 +79,9 @@ REXCVAR_DEFINE_BOOL(ilomilo_physical_census, false, "Nuts&Bolts/Debug",
                     "(a leak's caller grows)");
 
 namespace banjo::renut_gpu {
+#if !defined(SSASR_NO_AB)
 extern int g_ab_off_plain;  // (renut-ultimate, A/B 701 / 703)
+#endif
 }  // namespace banjo::renut_gpu
 
 namespace {

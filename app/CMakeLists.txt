@@ -937,6 +937,13 @@ else()
 endif()
 # ssasr-nx (2026-11-26, the non-exact batch and batch 4; renut-ultimate: every one OFF): its non-exact switches
 # and census builds (docs/off-by-default.md section 13; each needs its census on the port's own race first).
+# Experimental Switch build. Keep compiler contraction, reciprocal division,
+# integer traps and unordered comparisons at the normal release settings.
+option(NCAA_PERF5 "NCAA Switch experimental guest arithmetic and frame scheduling" OFF)
+if(REXGLUE_PLATFORM_SWITCH AND NCAA_PERF5)
+    add_compile_definitions(NCAA_PERF5 REX_SSASR_SINGLE_LOOSE REX_VMX_ESTIMATE_ONE_STEP REX_NX_VMINMAX_FAST)
+    message(STATUS "NCAA Perf5: single operands, one VMX refinement, ARM min/max")
+endif()
 option(SSASR_RELAXED_FLOATS "Float results may differ in their last bits (the picture can change; OFF by default)" OFF)
 option(SSASR_NON_EXACT "Non-exact changes that leave float results alone in practice (OFF by default)" OFF)
 if(SSASR_RELAXED_FLOATS)

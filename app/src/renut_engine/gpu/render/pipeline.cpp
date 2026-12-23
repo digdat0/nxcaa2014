@@ -726,6 +726,22 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
   // not count), no blend skip, no alpha to coverage, no vertex kill on the pixel stage.
   bool early_listed = (key.sasrt_words[34] & 0x20u) && key.alpha_func == 8 && !key.blend_skip && !key.alpha_to_coverage;
 #if defined(PLUME_DEKO3D)
+  // The guest shader ID is part of the pipeline key. Do this once per pipeline,
+  // including the prebuilt ones, without consulting the mutable draw state.
+  // Narrower than a manually listed entry: single-sampled opaque draws,
+  // a real depth comparison, no stencil, no geometry expansion. The common
+  // vertex-kill check below must still veto this path.
+  if (!early_listed && key.pixel_shader && inputs.pixel_shader && key.depth_format != plume::RenderFormat::UNKNOWN &&
+      (dc & 6u) == 6u && !(dc & 1u) && ((dc >> 4) & 7u) != 7u &&
+      key.alpha_func == 8 && !key.blend_skip && !key.alpha_to_coverage &&
+      !key.rectangle_list && !key.point_sprite &&
+      key.samples == uint32_t(plume::RenderSampleCount::COUNT_1)) {
+    static constexpr uint64_t opaque[] = {
+#include "ncaa_opaque.inc"
+    };
+    const auto hash = static_cast<const ShaderCacheEntry *>(key.pixel_shader)->hash;
+    early_listed = std::binary_search(std::begin(opaque), std::end(opaque), hash);
+  }
   if (early_listed && banjo::renut_gpu::VsKillAndOn() && !key.rectangle_list && !key.point_sprite &&
       plume::Deko3DShaderWritesVertexKill(inputs.vertex_shader))
     early_listed = false;
@@ -738,7 +754,7 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
       if (dc & 4u) {
         static std::atomic<uint32_t> logged{0};
         if (logged.fetch_add(1, std::memory_order_relaxed) < 8)
-          RGPU_INFO("[renut] depth tested before PS {:016X}, which writes depth (renut_early_depth_shaders; depth "
+          RGPU_INFO("[renut] depth tested before PS {:016X}, which writes depth (opaque or listed; depth "
                     "control {:08X})", static_cast<const ShaderCacheEntry *>(key.pixel_shader)->hash, dc);
       }
     }

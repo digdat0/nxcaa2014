@@ -389,6 +389,29 @@ REXCVAR_DEFINE_BOOL(katamari_hand_translate_multiply, true, "Katamari/Enhancemen
 REXCVAR_DEFINE_BOOL(ncaa_hand_slot_flush, true, "NCAA/Enhancements",
                     "Hand-written native of Direct3D's per-slot flush: only the dirty slots are visited")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// ncaa (2026-12-20): app/src/cpu/hot/ncaa_hand_anim.h. Each checked on the PC against the recompiled original (guard).
+REXCVAR_DEFINE_BOOL(ncaa_hand_pose, true, "NCAA/Enhancements",
+                    "Hand-written native of the skeleton pose with constraints: each bone's local matrix, "
+                    "parent product and constraints in registers, no pass through the stack frame")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ncaa_hand_bone_local, true, "NCAA/Enhancements",
+                    "Hand-written native of a bone's local matrix from scale, rotation and translation")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ncaa_hand_constraint, true, "NCAA/Enhancements",
+                    "Hand-written native of a bone's two constraint products")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ncaa_hand_palette_remap, true, "NCAA/Enhancements",
+                    "Hand-written native of the skinning palette with a remap: no copies through the stack")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ncaa_hand_palette, true, "NCAA/Enhancements",
+                    "Hand-written native of the skinning palette")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ncaa_hand_record_init, true, "NCAA/Enhancements",
+                    "Hand-written native of the per-object draw record's defaults: 16-byte stores")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(ncaa_hand_record_copy, true, "NCAA/Enhancements",
+                    "Hand-written native of the per-object draw record's copy: 16-byte stores")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(ncaa_hand_view_constants, true, "NCAA/Enhancements",
                     "Hand-written native of the game's camera constant upload: the matrix products and "
                     "inverses kept in registers; only the 36 uploaded vectors and the globals are written")
@@ -495,14 +518,14 @@ constexpr const char* kNames[kNatives] = {"memcpy", "memset", "constant writers"
                                           "XAudio voice filter", "XAudio channel mix", "matrix copy",
                                           "matrix multiplies", "translation matrix", "identity matrix",
                                           "matrix comparison", "word copy", "string hash",
-                                          "4-float parameter set", "matrix product", "four-vector set", "sphere-in-box test", "vector rotation", "point transform", "body integration", "sine", "transform chain", "box test", "translate and multiply", "camera constants", "slot flush"};
+                                          "4-float parameter set", "matrix product", "four-vector set", "sphere-in-box test", "vector rotation", "point transform", "body integration", "sine", "transform chain", "box test", "translate and multiply", "camera constants", "slot flush", "skeleton pose", "bone local matrix", "bone constraints", "skinning palette (remap)", "skinning palette", "draw record defaults", "draw record copy"};
 constexpr const char* kKeys[kNatives] = {"banjo_hand_memcpy", "banjo_hand_memset", "banjo_hand_constants",
                                          "banjo_hand_state_flush", "banjo_hand_audio_filter",
                                          "banjo_hand_xaudio_mix", "katamari_hand_matrix_copy",
                                          "katamari_hand_matrix_multiply", "katamari_hand_matrix_translation",
                                          "katamari_hand_matrix_identity", "katamari_hand_matrix_compare",
                                          "katamari_hand_copy_words", "katamari_hand_string_hash",
-                                         "katamari_hand_vec4_update", "katamari_hand_matrix_product", "katamari_hand_vector_set", "katamari_hand_sphere_box", "katamari_hand_rotate_vectors", "katamari_hand_transform_points", "katamari_hand_integrate", "katamari_hand_sine", "katamari_hand_transform_chain", "katamari_hand_box_test", "katamari_hand_translate_multiply", "ncaa_hand_view_constants", "ncaa_hand_slot_flush"};
+                                         "katamari_hand_vec4_update", "katamari_hand_matrix_product", "katamari_hand_vector_set", "katamari_hand_sphere_box", "katamari_hand_rotate_vectors", "katamari_hand_transform_points", "katamari_hand_integrate", "katamari_hand_sine", "katamari_hand_transform_chain", "katamari_hand_box_test", "katamari_hand_translate_multiply", "ncaa_hand_view_constants", "ncaa_hand_slot_flush", "ncaa_hand_pose", "ncaa_hand_bone_local", "ncaa_hand_constraint", "ncaa_hand_palette_remap", "ncaa_hand_palette", "ncaa_hand_record_init", "ncaa_hand_record_copy"};
 bool Own(uint32_t which) {
   return which == kMemcpy           ? bool(REXCVAR_GET(banjo_hand_memcpy))
          : which == kMemset         ? bool(REXCVAR_GET(banjo_hand_memset))
@@ -529,6 +552,13 @@ bool Own(uint32_t which) {
          : which == kXlateMul       ? bool(REXCVAR_GET(katamari_hand_translate_multiply))
          : which == kViewConstants  ? bool(REXCVAR_GET(ncaa_hand_view_constants))
          : which == kSlotFlush      ? bool(REXCVAR_GET(ncaa_hand_slot_flush))
+         : which == kNcaaPose          ? bool(REXCVAR_GET(ncaa_hand_pose))
+         : which == kNcaaBoneLocal     ? bool(REXCVAR_GET(ncaa_hand_bone_local))
+         : which == kNcaaConstraint    ? bool(REXCVAR_GET(ncaa_hand_constraint))
+         : which == kNcaaPaletteRemap  ? bool(REXCVAR_GET(ncaa_hand_palette_remap))
+         : which == kNcaaPalette       ? bool(REXCVAR_GET(ncaa_hand_palette))
+         : which == kNcaaRecordInit    ? bool(REXCVAR_GET(ncaa_hand_record_init))
+         : which == kNcaaRecordCopy    ? bool(REXCVAR_GET(ncaa_hand_record_copy))
                                     : bool(REXCVAR_GET(katamari_hand_vec4_update));
 }
 // banjo_hot_count: calls by size, bucket 0 = size 0, bucket k = sizes [2^(k-1), 2^k).

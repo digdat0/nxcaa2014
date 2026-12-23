@@ -1,3 +1,6 @@
+#if defined(__SWITCH__)
+#include "../../../cpu/ncaa_stands.h"
+#endif
 /**
  * @file    gpu/backend/video.cpp
  * @brief   Device creation, bindless tables, resource retirement and command
@@ -1027,8 +1030,14 @@ static_assert(kKickListsAFrame <= VideoState::kKickLists);
 // frame while the game and the render thread still make the rest.
 constexpr uint32_t kPiecesAFrame = 4;
 constexpr uint32_t kPieceMinDraws = 40;
+// Let the first Test C kick start GPU work even after a high-draw frame.
+// Later lists keep the quarter-frame target and the six-list bound.
 uint32_t PieceDraws(const VideoState &s) {
-  return std::max(kPieceMinDraws, s.last_frame_draws / kPiecesAFrame);
+  const auto target = std::max(kPieceMinDraws, s.last_frame_draws / kPiecesAFrame);
+#if defined(PLUME_DEKO3D) && defined(__SWITCH__)
+  if (s.kick_lists_used[s.frame] == 0 && target > 160) return 160;
+#endif
+  return target;
 }
 
 // pgr4-nx (2026-12-08): see RingCleaner::Clean.
@@ -1391,12 +1400,20 @@ void CollectGpuTime(VideoState &s, uint32_t slot) {
     return;
   pool->queryResults();
   const uint64_t *ns = pool->getResults();
-  uint64_t total = 0;
+  uint64_t total = 0, longest = 0, gap = 0, tail = 0;
+  bool complete = lists < VideoState::kTimedLists;
   for (uint32_t i = 0; i < lists; ++i) {
-    if (ns[2 * i + 1] > ns[2 * i])
-      total += ns[2 * i + 1] - ns[2 * i];
+    if (ns[2 * i + 1] > ns[2 * i]) {
+      tail = ns[2 * i + 1] - ns[2 * i];
+      total += tail;
+      if (tail > longest) longest = tail;
+    } else complete = false;
+    if (i && ns[2 * i] >= ns[2 * i - 1])
+      gap += ns[2 * i] - ns[2 * i - 1];
+    else if (i) complete = false;
   }
-  frame_stats::OnGpuFrame(double(total) / 1e6);
+  frame_stats::OnGpuFrame(double(total) / 1e6, complete ? lists : 0,
+                          longest / 1e6, tail / 1e6, gap / 1e6);
   NoteGpuFrameForDynamicResolution(double(total) / 1e6);  // banjo-nx (2026-10-28, GPU block)
 }
 
@@ -1989,7 +2006,17 @@ void Video::KickLocked() {
   detail::EndListTiming(s, false);
 #if defined(PLUME_DEKO3D)
   // pgr4-nx (2026-12-05, A/B 253): the eager kick's end and submit to the command stage (detail::StageKickCall).
-  if (eager && !s.pending_list && detail::StageKickSubmitOn(s)) {
+  // Progressive lists can use the same ordered worker as eager lists.
+  // Keep the direct path for latency fences, no cleaner or no command proxy.
+#if defined(__SWITCH__)
+  const bool stagePiece = eager || progressive;
+#else
+  const bool stagePiece = eager;
+#endif
+  if (stagePiece && !s.pending_list && detail::StageKickSubmitOn(s)) {
+#if defined(__SWITCH__)
+    if (progressive) ncaa_stands::staged.fetch_add(1, std::memory_order_relaxed);
+#endif
     plume::RenderCommandList *current = detail::SlotList(s, cur);
     detail::StageKickArgs args{s.queue.get(), current, ticket, render_thread::KickCopiesLastTicket()};
     detail::g_last_kick_call = banjo::renut_gpu::record::StageCall(&detail::StageKickCall, &args, sizeof(args));

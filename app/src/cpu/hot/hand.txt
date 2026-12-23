@@ -4,3 +4,18 @@
 82467FD8 calls=82468580,82469020,82468ED8
 # 1.8 % of the draw-submitting thread (same run): a loop over 44 dirty bits, mostly empty.
 82469110 calls=82494DB0,824691B0
+# 2026-12-20 (app/src/cpu/hot/ncaa_hand_anim.h): the leaf work inside the draw-submitting thread's top copies, by the
+# console profile of 2026-12-12 (samples per function, localized_bulk.txt). Skeletal animation (inside sub_82AF69B0's copy):
+# the pose with constraints (420 samples), a bone's local matrix, the constraint products (76), the skinning palette
+# with and without a remap (215, 66). The per-object draw record of sub_82DE98E8's copy: its defaults (85) and its copy.
+82A8BE70
+82A84050
+8248C830
+82A96E80
+8245B8B0
+82DD69F0
+82DE5CC8 exact=r3
+# 2026-12-20: library natives found by tools/natives_find.py (--xdk 2.0.21250; the same instructions as the library's):
+# the C runtime memcpy (506 samples in the 2026-12-12 profile, the most of any function) and Direct3D's state flush.
+82FF6A00 id=82C111C0 exact=r3
+8246AC80 id=821FBC70 exact=r1,r3

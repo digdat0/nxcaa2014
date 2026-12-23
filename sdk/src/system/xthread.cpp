@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <string>
@@ -1944,6 +1945,33 @@ extern "C" bool RexSwitchSetCustomGuestThreadPlacement(int preferred_core, uint3
   (void)priority;
   return false;
 #endif
+}
+
+// nxcaa2014 (2026-12-20, the null-call freeze): the calling thread's own guest call chain from the r1 given, the same
+// walk as below inside its KTHREAD's stack: the saved lr of each frame, as " XXXXXXXX" words (NUL-terminated); their
+// length. For the null-call guard's first report (function_dispatcher.cpp).
+extern "C" size_t RexCurrentGuestChain(uint32_t r1, char* out, size_t cap) {
+  if (!out || cap == 0)
+    return 0;
+  out[0] = 0;
+  auto* t = rex::system::XThread::GetCurrentThread();
+  auto* ks = rex::system::kernel_state();
+  if (!t || !ks || !t->guest_object())
+    return 0;
+  auto* mem = ks->memory();
+  const auto* kt = t->guest_object<rex::system::X_KTHREAD>();
+  const uint32_t base = uint32_t(kt->stack_base), limit = uint32_t(kt->stack_limit);
+  size_t n = 0;
+  uint32_t sp = r1;
+  for (int i = 0; i < 24 && limit && sp >= limit && sp + 4 <= base && n + 10 < cap; ++i) {
+    const uint32_t back = __builtin_bswap32(*mem->TranslateVirtual<const uint32_t*>(sp));
+    if (back <= sp || back > base || back - 8 < limit)
+      break;
+    const uint32_t lr = __builtin_bswap32(*mem->TranslateVirtual<const uint32_t*>(back - 8));
+    n += size_t(snprintf(out + n, cap - n, " %08X", lr));
+    sp = back;
+  }
+  return n;
 }
 
 // Port 167 (from fnxf_xiii, its note of 2026-11-11): each guest thread's guest call chain, for the on-demand stall dump

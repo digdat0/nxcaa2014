@@ -74,7 +74,7 @@ extern "C" uint32_t RexSetGuestThreadCoreLayout(int main_core, uint32_t others_m
 extern "C" void RexSwitchLockCurrentGuestThreadLayout(void);
 extern "C" bool RexSwitchSetCurrentThreadCoresWithSystem(int preferred, unsigned mask);
 REXCVAR_DEFINE_BOOL(ncaa_swap_thread_off_render_core, true, "NCAA",
-                    "Switch: the guest thread that calls Swap runs on cores 0 and 2 (preferring 2), off the render "
+                    "Switch: the guest thread that calls Swap runs on cores 0 and 2 away from the render "
                     "thread's core 1. Timing only; false: cores 0-2, as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 void renutFrameLimit();  // katamari_keys.cpp: the player's frame_cap
@@ -1106,8 +1106,15 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
     placed = true;
     if (REXCVAR_GET(ncaa_swap_thread_off_render_core)) {
       RexSwitchLockCurrentGuestThreadLayout();
+#if defined(NCAA_PERF5)
+      // Keep Swap away from renderer core 1. Give the priority slot
+      // back to the guest's in-game simulation during its Process only.
+      const bool ok = RexSwitchSetCurrentThreadCoresWithSystem(0, 0xDu);
+      RGPU_INFO("[ncaa8] swap preferred 0 mask D applied {}, normal guest priority", ok);
+#else
       const bool ok = RexSwitchSetCurrentThreadCoresWithSystem(2, 0x5u);
-      RGPU_INFO("[ncaa] the swapping thread on cores 0 and 2: {} (ncaa_swap_thread_off_render_core)", ok);
+#endif
+      RGPU_INFO("[ncaa] the swapping thread off render core: {} (ncaa_swap_thread_off_render_core)", ok);
     }
   }
 #endif

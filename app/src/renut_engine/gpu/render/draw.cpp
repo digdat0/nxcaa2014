@@ -22,6 +22,7 @@
 #include <array>
 #include <chrono>
 #include <atomic>
+#include "renut_engine/gpu/ncaa_constant_packet.h"
 #include <bit>
 #include <cfenv>  // ssasr-nx (2026-12-01): PushPreshaderLocked's rounding mode
 #include <cmath>
@@ -968,6 +969,8 @@ struct alignas(64) ConstantUpload {
   // pushed buffer may not be the device's (written since their push, or holding another shader's literals); every other
   // group holds the device's bytes, but for the literal registers of 'literals' (in 'literal_groups'). 'model': which
   // model the fields were last kept by (0 the registers', 1 the groups'); a change starts both over.
+  uint64_t packet_valid = 0;
+  uint64_t packet_address = 0;
   uint64_t pending = ~uint64_t(0);
   uint64_t literal_groups = 0;
   u8 model = 0xFF;
@@ -5129,6 +5132,7 @@ enum NxcaaTakeWhy : int {
   kTakeNotCovering, kTakeWhyCount
 };
 uint64_t g_nxcaa_take_why[kTakeWhyCount];
+uint64_t g_n8_extra_covers{}, g_n8_literals{}, g_n8_replay{}, g_n8_single{};
 void DmcFullscreenTakeLocked(const GuestDevice &device, const Targets &t, const ShaderRecord *vs, const ShaderRecord *ps,
                              const DrawCall &call, u32 color_mask) {
   static const bool base_on = REXCVAR_GET(dmc_renut_handover_fullscreen_take);
@@ -5174,7 +5178,12 @@ void DmcFullscreenTakeLocked(const GuestDevice &device, const Targets &t, const 
   for (u32 i = 0; i < t.color_count && i < 4; ++i) {
     HostSurface *c = t.colors[i];
     if (!c || !c->handed || c->samples != plume::RenderSampleCount::COUNT_1 || ((color_mask >> (4 * i)) & 0xFu) != 0xFu ||
-        (bc[i] & 0x1FFF1FFFu) != 0x00010001u) {
+        ((bc[i] & 0x1FFF1FFFu) != 0x00010001u
+#if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
+         && !(mode == 1 && i == 0 && t.color_count == 1 &&
+              c->format == plume::RenderFormat::R8G8B8A8_UNORM && ncaa_constants::replacesUnorm(bc[i]))
+#endif
+         )) {
       if (c && c->handed)
         ++g_nxcaa_take_why[kTakeBlend];
       continue;
@@ -5188,6 +5197,7 @@ void DmcFullscreenTakeLocked(const GuestDevice &device, const Targets &t, const 
     }
     if (mode == 1 && (!vs || !vs->entry || !NxcaaRectCoversLocked(device, call, *vs, vp, t, *c)))
       continue;  // (the reason is counted there)
+    if ((bc[i] & 0x1FFF1FFFu) != 0x00010001u) ++g_n8_extra_covers;
     ++g_nxcaa_take_why[kTakeTaken];
     const plume::RenderRect whole(0, 0, int32_t(c->width), int32_t(c->height));
     DepthHandOverBeforeBindLocked(c, &whole, 1u);  // as a whole clear of it: the last holder takes the image
@@ -6051,8 +6061,10 @@ bool ConstGroupsOn_slow_() {
   last.literals = nullptr;
   last.pending = ~uint64_t(0);
   last.literal_groups = 0;
+  last.packet_valid = 0;
   last.model = model;
 }
+uint64_t g_ncaa_packets = 0, g_ncaa_omitted = 0, g_ncaa_candidates = 0;
 uint64_t g_const_group_pushes = 0, g_const_group_literal_pushes = 0, g_const_group_draws = 0;  // the 10 s line's
 uint64_t g_const_empty_exits = 0;  // pgr4-nx (A/B 535): the 10 s line's
 // pgr4-nx (2026-12-08): see PushFloatConstantsGroups' empty push.
@@ -6091,7 +6103,24 @@ bool LiteralGroupsKeptOn_slow_() {
                : nullptr;
   // pgr4-nx (2026-12-08, renut_literal_groups_kept, A/B 499): the groups made with the runs.
   const uint64_t lit_groups = !lr ? 0 : LiteralGroupsKeptOn() ? lr->groups : RegisterGroups(lr->mask);
-  const uint64_t push = pending & used_groups;
+  const uint64_t requested = pending & used_groups;
+  uint64_t push = requested;
+#if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
+  const bool packed = cmd && cmd == banjo::renut_gpu::record::g_proxy && StageSwapOn();
+  if (!packed || last.packet_address != ubo) {
+    last.packet_valid = 0;
+    last.packet_address = ubo;
+  }
+  // A replay dirty bit indicates a store, even when it re-stored the same value.
+  if (packed && (push & last.packet_valid)) {
+    g_ncaa_candidates += std::popcount(push & last.packet_valid);
+    push = ncaa_constants::filter(push, last.packet_valid, last.bytes,
+                                [&](unsigned g) { return constants.Register(g * 4); });
+    g_ncaa_omitted += std::popcount(requested ^ push);
+    if (tracked) g_n8_replay += std::popcount(requested ^ push);
+    pending &= ~(requested ^ push);
+  }
+#endif
   const bool verify = banjo::renut_gpu::PushConstantsVerifyOn();
   // pgr4-nx (2026-12-08, the 24.4 ms goal; renut_const_push_empty_exit, A/B 535): nothing to push (no group the shader
   // reads is pending, and its literals are the buffer's): the state the tail below leaves, and no more (~40 % of the
@@ -6111,6 +6140,27 @@ bool LiteralGroupsKeptOn_slow_() {
     return;
   }
   uint64_t pushed_bytes = 0;
+#if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
+  if (packed && push) {
+    // The worker owns the packet after publication. Convert its contiguous
+    // payload there, keeping the comparison cache in guest byte order.
+    const bool flush = banjo::renut_gpu::ConstNanFlushOn();
+    const ncaa_constants::Header header{ubo, push, kFloatConstantsUboBytes, unsigned(flush)};
+    u8 *p = banjo::renut_gpu::record::EmitInline(ncaa_constants::opcode, ncaa_constants::payloadBytes(push));
+    std::memcpy(p, &header, sizeof(header));
+    p += sizeof(header);
+    for (uint64_t left = push; left;) {
+      const u32 g = std::countl_zero(left);
+      CopyGroupRaw(constants.Register(g * 4), last.bytes + g * 64, p);
+      p += 64;
+      left &= ~ncaa_constants::bit(g);
+    }
+    last.packet_valid |= push;
+    pushed_bytes = 64 * std::popcount(push);
+    ++g_ncaa_packets;
+    banjo::renut_gpu::record::EmitDone();
+  } else
+#endif
   for (uint64_t remaining = push; remaining;) {
     const u32 first = u32(std::countl_zero(remaining));  // the lowest group left (group g is bit 63 - g)
     const u32 count = u32(std::countl_one(remaining << first));
@@ -6151,7 +6201,15 @@ bool LiteralGroupsKeptOn_slow_() {
   g_const_group_pushes += uint64_t(std::popcount(push));
   // The shader's literal registers: when the buffer holds another's (or none), or a group just pushed went over one.
   if (lr && (last.literals != literals || (push & lit_groups))) {
+    last.packet_valid &= ~lit_groups;
     for (const LiteralRuns::Run &run : lr->runs()) {
+#if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
+      // Same literals are still resident outside overwritten groups.
+      if (packed && last.literals == literals && !ncaa_constants::touches(push,run.first,run.count)) {
+        ++g_n8_literals;
+        continue;
+      }
+#endif
       banjo::renut_gpu::record::PushUniform(cmd, ubo, kFloatConstantsUboBytes, run.first * 16,
                                             lr->values() + run.value_word, run.count * 16);
       pushed_bytes += run.count * 16;
@@ -21238,6 +21296,13 @@ std::string FastDrawReport() {
                        "compare {} (renut_push_constants_skip_compare),",
                        compared, 100.0 * double(same) / double(compared), std::exchange(g_const_skipped, 0));
   }
+  out += fmt::format(" [ncaa8] replay groups skipped {}, literal runs skipped {}, extra covers {}, single holders {},",
+                     std::exchange(g_n8_replay,0), std::exchange(g_n8_literals,0),
+                     std::exchange(g_n8_extra_covers,0), std::exchange(g_n8_single,0));
+  if (g_ncaa_packets)
+    out += fmt::format(" [ncaa6] {} packets, {} of {} candidate groups identical and omitted,",
+                       std::exchange(g_ncaa_packets, 0), std::exchange(g_ncaa_omitted, 0),
+                       std::exchange(g_ncaa_candidates, 0));
   if (g_const_group_draws)  // pgr4-nx (2026-12-07, A/B 486)
     out += fmt::format(" constants by group (renut_constants_by_group): {} pushes, {} groups pushed, {} literal pushes, "
                        "{} with nothing to push returned at once (A/B 535),",
@@ -28920,10 +28985,22 @@ void DepthHandOverBeforeBindLocked(HostSurface *surface, const plume::RenderRect
   const bool cover_draw = (clear_flags & kPingPongCoverFlag) != 0 && clear_rect && !surface->depth;
   if (cover_draw && fills)
     take = true;
-  std::vector<HostTexture *> holders;
-  for (HostTexture *d : g_handed)
-    if (d->handed_from == surface)
-      holders.push_back(d);
+  // Snapshot before UnhandLocked mutates g_handed. Keep the usual single
+  // holder on the stack, retaining order for shared shadow destinations.
+  HostTexture *first_holder = nullptr;
+  std::vector<HostTexture *> multiple;
+  for (HostTexture *d : g_handed) {
+    if (d->handed_from != surface) continue;
+    if (!first_holder) first_holder = d;
+    else {
+      if (multiple.empty()) multiple.push_back(first_holder);
+      multiple.push_back(d);
+    }
+  }
+  if (!first_holder) return;
+  if (multiple.empty()) ++g_n8_single;
+  const std::span<HostTexture *> holders = multiple.empty()
+      ? std::span<HostTexture *>(&first_holder, 1) : std::span<HostTexture *>(multiple);
   // The last resolve's destination takes the image; any other is drawn.
   // sa2-nx (2026-11-24, its 1.0.8; the user: the characters' shadows missing or not updating on the console): the
   // others are drawn FIRST, from the image as their resolves read it, and only then does the last one take it. The taker
@@ -30204,7 +30281,7 @@ inline bool GearsFusedFp10On() {
   static const bool on = REXCVAR_GET(gears_fused_fp10_resolve);
   return on;
 }
-// nxcaa-nx (2026-12-18, nxcaa_fused_fp10_exact, A/B 731): port 507's encode only where it writes the same bits as the
+// nxcaa-nx (2026-12-18, nxcaa_fused_fp10_exact, A/B 901; 731 before base 987, which took 731): port 507's encode only where it writes the same bits as the
 // carry and the copy. NCAA's scene is drawn to a 7e3 view (RGBA16F) and resolved each frame through its 2_10_10_10 view:
 // the carry (0.74 ms of GPU) and the copy (0.62 ms) in the 12_resolve_split frame. The encode is the carry's own
 // arithmetic (view_fp10_encode_1x_ps: the same Encode7e3 of the same texel, scale 1), so with a destination of the
@@ -30213,11 +30290,11 @@ inline bool GearsFusedFp10On() {
 REXCVAR_DEFINE_BOOL(nxcaa_fused_fp10_exact, false, "Banjo/Renut",
                     "NCAA: a resolve of a 2_10_10_10 view whose 7e3 view was drawn after it encodes straight into the "
                     "destination (gears_fused_fp10_resolve's draw) only where that is bit-exact: a R10G10B10A2 "
-                    "destination and no exponent bias. Same pixels; in-run A/B 731")
+                    "destination and no exponent bias. Same pixels; in-run A/B 901")
     .lifecycle(::rex::cvar::Lifecycle::kInitOnly);
 inline bool NxcaaFusedFp10ExactOn() {
   static const bool on = REXCVAR_GET(nxcaa_fused_fp10_exact);
-  return on && banjo::renut_gpu::g_ab_off_plain != 731;
+  return on && banjo::renut_gpu::g_ab_off_plain != 901;
 }
 struct NxcaaFusedFp10Stats {
   uint64_t fused = 0, wrong_format = 0, biased = 0;

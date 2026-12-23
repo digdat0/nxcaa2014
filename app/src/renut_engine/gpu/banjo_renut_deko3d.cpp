@@ -614,15 +614,21 @@ void SyncDkshCacheFile(DkshCache &c) {
   }
 }
 
-// The store's fsync, coalesced: banjo-nx (2026-10-20, Peggle 2's report) synced each record as it was written (a
-// process closed with HOME lost the records only flushed); now at most a second after the write, so only the last
-// second's records can still be lost that way (as the pipeline list's, render/pipeline.cpp). Started by the first store.
+// Coalesce a burst until one quiet tick, with a hard four-tick bound.
+// Records are already fflush'd and indexed. Only persistence of the newest
+// regenerable shaders can be delayed on abrupt HOME exit.
 void DkshCacheSyncMain(DkshCache *c) {
   ::banjo::renut_gpu::OnBackgroundThreadStart("DKSH cache sync");
+  unsigned ticks = 0;
   for (;;) {
     std::this_thread::sleep_for(std::chrono::seconds(1));
-    if (c->dirty.exchange(false, std::memory_order_acq_rel))
+    const bool wrote = c->dirty.exchange(false, std::memory_order_acq_rel);
+    if (wrote && ++ticks < 4)
+      continue;
+    if (ticks) {
       SyncDkshCacheFile(*c);
+      ticks = 0;
+    }
   }
 }
 

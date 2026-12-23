@@ -284,6 +284,94 @@ namespace plume {
         return h;
     }
 
+    // Only the known two-sampler crowd shader, with the alpha test hoisted.
+    // Take gradients before divergence, then fetch the lighting mask only for
+    // surviving fragments. Keep generic and ALWAYS variants cache-compatible.
+    static void scheduleCrowdMask(const std::string &glsl, const std::string &defines, std::string &source) {
+        // 861FBA37 full-screen filter. On flat pixels all the boolean
+        // selects collapse to the centre sample. Move direction, rsqrt,
+        // dependent taps and the final edge choice into the edge branch.
+        if (glsl.size() == 45708 && defines.find("ID_903 8u\n") != std::string::npos &&
+            defines.find("ID_1409 1u") == std::string::npos && defines.find("ID_1407 1u") == std::string::npos &&
+            fnv1a64(glsl.data(), glsl.size()) == 0xc31a327ca9f65146ull) {
+            const auto a = source.find("    bool _618 = _617 && _617;");
+            const auto b = source.find("    vec4 _626 = _308;");
+            const auto c = source.find("    if (_617)\n    {\n");
+            const auto d = source.find("        float _675 = ");
+            const auto e = source.find("    }\n    else\n    {\n        _886 = _585;");
+            const auto f = source.find("    vec4 _1431 = ");
+            const auto g = source.find("    vec4 _1456 = ");
+            const auto h = source.find("    float _1457 = _1456.w;");
+            if (a < b && b < c && c < d && d < e && e < f && f < g && g < h && h != std::string::npos) {
+                source = source.substr(0, a) +
+                    "    vec4 _1456 = _308;\n    if (_617) {\n    const bool _618 = true;\n" +
+                    source.substr(b, c - b) + source.substr(d, e - d) + source.substr(f, g - f) +
+                    "    " + source.substr(g + 9, h - g - 9) + "    }\n" + source.substr(h);
+            }
+            return;
+        }
+        // 7DB48CE9: only the depth and coverage textures contribute to
+        // alpha. Keep the original projection and operation order for alpha.
+        // Take derivatives before the test and read RGB only on survivors.
+        if (glsl.size() == 22156 && defines.find("ID_977 1u\n") != std::string::npos &&
+            defines.find("ID_903 7u\n") != std::string::npos &&
+            fnv1a64(glsl.data(), glsl.size()) == 0xb82c7a2449baef80ull) {
+            const auto a = source.find("    vec4 _280 = texture(dk_tex_b1, _171.xy);");
+            const auto b = source.find("    uint _282 = g_sasrtConvKnown3");
+            const auto c = source.find("    vec4 _423 = texture(dk_tex_b2, _260.zw);");
+            const auto d = source.find("    vec3 _577 = ");
+            const auto e = source.find("    float _603 = (_582.w * ");
+            const auto f = source.find("    vec3 _596 = ");
+            if (a < b && b < c && c < d && d < e && e < f && f != std::string::npos) {
+                std::string alpha = source.substr(e, f - e);
+                alpha.replace(alpha.find("_582.w"), 6, "(_571.w * DK_IN_in_var_TEXCOORD0.w)");
+                source = source.substr(0, a) +
+                    "    vec2 rgbDx = dFdx(_171.xy), rgbDy = dFdy(_171.xy);\n" +
+                    source.substr(c, d - c) + alpha +
+                    "    vec4 _280 = textureGrad(dk_tex_b1, _171.xy, rgbDx, rgbDy);\n" +
+                    source.substr(b, c - b) + source.substr(d, e - d) + source.substr(f);
+            }
+            return;
+        }
+        // A0657456: alpha depends solely on sampler 2. Keep the original
+        // test, including conversions, and defer both RGB samples past it.
+        if (glsl.size() == 21042 && defines.find("ID_977 1u\n") != std::string::npos &&
+            defines.find("ID_903 5u\n") != std::string::npos &&
+            fnv1a64(glsl.data(), glsl.size()) == 0x0e8d6a31581e405bull) {
+            const std::string pair =
+                "    vec4 _137 = texture(dk_tex_b0, DK_IN_in_var_TEXCOORD0.xy);\n"
+                "    vec4 _312 = texture(dk_tex_b1, DK_IN_in_var_TEXCOORD1.xy);\n";
+            const auto start = source.find(pair);
+            const auto test = source.find("    if (g_vivaKill)");
+            const auto after = source.find("    vec4 _122 = DK_IN_in_var_TEXCOORD2;");
+            if (start < test && test < after && after != std::string::npos) {
+                source.insert(after,
+                    "    vec4 _137 = textureGrad(dk_tex_b0, DK_IN_in_var_TEXCOORD0.xy, dx0, dy0);\n"
+                    "    vec4 _312 = textureGrad(dk_tex_b1, DK_IN_in_var_TEXCOORD1.xy, dx1, dy1);\n");
+                source.replace(start, pair.size(),
+                    "    vec2 dx0 = dFdx(DK_IN_in_var_TEXCOORD0.xy), dy0 = dFdy(DK_IN_in_var_TEXCOORD0.xy);\n"
+                    "    vec2 dx1 = dFdx(DK_IN_in_var_TEXCOORD1.xy), dy1 = dFdy(DK_IN_in_var_TEXCOORD1.xy);\n");
+            }
+            return;
+        }
+        if (glsl.size() != 19131 || defines.find("ID_977 1u\n") == std::string::npos ||
+            defines.find("ID_903 ") == std::string::npos || defines.find("ID_903 8u\n") != std::string::npos ||
+            fnv1a64(glsl.data(), glsl.size()) != 0x464c7acd62579367ull)
+            return;
+        const char *fetch = "    vec4 _138 = texture(dk_tex_b0, DK_IN_in_var_TEXCOORD1.xy);\n";
+        const size_t start = source.find("    if (g_banjoVsKillAnd != 0u)");
+        const size_t sample = source.find(fetch);
+        const size_t test = source.find("    if (g_vivaKill)");
+        const size_t after = source.find("    uint _140 = g_sasrtConvKnown0");
+        if (!(start < sample && sample < test && test < after && after != std::string::npos))
+            return;
+        source.insert(after, "    vec4 _138 = textureGrad(dk_tex_b0, DK_IN_in_var_TEXCOORD1.xy, maskDx, maskDy);\n");
+        source.erase(sample, std::strlen(fetch));
+        source.insert(start, "    vec2 maskDx = dFdx(DK_IN_in_var_TEXCOORD1.xy);\n"
+                             "    vec2 maskDy = dFdy(DK_IN_in_var_TEXCOORD1.xy);\n");
+    }
+
+
     static uint64_t mixHash(uint64_t h, const void *data, size_t size) {
         const uint8_t *p = static_cast<const uint8_t *>(data);
         for (size_t i = 0; i < size; i++) {
@@ -2902,7 +2990,13 @@ namespace plume {
                         break;
                     const uint64_t now = armTicksToNs(armGetSystemTick());
                     if (compileRestUntilNs <= now) {
-                        pick = compileQueue.begin();
+                        // Once the compiler budget permits, service a live
+                        // pipeline before speculative blocking prebuilds.
+                        pick = std::find_if(compileQueue.begin(), compileQueue.end(), [](const CompileJob *j) {
+                            return j->async && !j->background;
+                        });
+                        if (pick == compileQueue.end())
+                            pick = compileQueue.begin();
                         break;
                     }
                     compileWake.wait_for(lock, std::chrono::nanoseconds(compileRestUntilNs - now));
@@ -2973,6 +3067,7 @@ namespace plume {
                     job->ownSource.append(glsl, 0, nl + 1);
                     job->ownSource += job->request.defines;
                     job->ownSource.append(glsl, nl + 1, std::string::npos);
+                    scheduleCrowdMask(glsl, job->request.defines, job->ownSource);
                 }
             }
             static const uam::Stage stages[] = {uam::Stage::Vertex, uam::Stage::TessCtrl, uam::Stage::TessEval,
@@ -3670,6 +3765,7 @@ namespace plume {
             source.append(glsl, 0, nl + 1);
             source += defines;
             source.append(glsl, nl + 1, std::string::npos);
+            scheduleCrowdMask(glsl, defines, source);
         }
         const uint64_t key = fnv1a64(source.data(), source.size());
         Deko3DShaderVariant *variant = nullptr;
@@ -3706,6 +3802,31 @@ namespace plume {
             if (!have && g_cacheLookup && g_cacheLookup(key, dksh)) {
                 g_deko3dStats.shaderCacheHits++;
                 have = true;
+            }
+            // A pipeline-list entry may never draw. Use the exact cached
+            // material without optional early Z, or an available generic,
+            // and defer compilation to first bind via refreshPipeline.
+            if (!have && droppable && t_backgroundThread && !t_drawVariants && !t_urgentVariants &&
+                g_deko3dOptions.asyncVariants) {
+                const DkShader *fallback = nullptr;
+                if (defines.find("ID_909 1u") != std::string::npos) {
+                    std::vector<RenderSpecConstant> late;
+                    for (uint32_t i = 0; i < specConstantsCount; ++i)
+                        if (specConstants[i].index != 909)
+                            late.push_back(specConstants[i]);
+                    fallback = loadVariant(base, late.data(), uint32_t(late.size()), nullptr, true);
+                }
+                if (!fallback)
+                    fallback = genericAtHand();
+                if (fallback) {
+                    pending->key = key;
+                    pending->glsl = shader->glsl;
+                    pending->defines = defines;
+                    pending->stage = shader->stage;
+                    pending->name = shader->name;
+                    g_deko3dStats.variantFallbacks++;
+                    return fallback;
+                }
             }
             // banjo-nx (2026-10-21, asyncVariants): compiled on the uam thread in the background (once), the generic
             // variant until then.
@@ -3899,7 +4020,9 @@ namespace plume {
         }
         // banjo-nx (2026-10-21, asyncVariants): the epoch before any of its variants is queued, so one done meanwhile
         // still moves it.
-        p->pendingEpoch = asyncEpoch.load(std::memory_order_acquire);
+        // A speculative miss can be left unqueued. Force the first actual
+        // bind to check it even when no compiler job has completed yet.
+        p->pendingEpoch = asyncEpoch.load(std::memory_order_acquire) - 1;
         const Deko3DShader *stages[3] = {static_cast<const Deko3DShader *>(desc.vertexShader),
                                          static_cast<const Deko3DShader *>(desc.geometryShader),
                                          static_cast<const Deko3DShader *>(desc.pixelShader)};

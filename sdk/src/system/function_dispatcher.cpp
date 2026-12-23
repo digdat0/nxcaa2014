@@ -56,11 +56,28 @@ REXCVAR_DEFINE_BOOL(ncaa_null_call_guard, true, "Kernel",
                     "stopping the game. Other invalid targets still stop. false: stop on a null call as before")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
-static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* base) {
+// nxcaa2014 (2026-12-20): the null-call freeze (12-18 and 12-20 console runs: about 20 null calls on the job workers,
+// then no frame) left no trace of the caller: lr and ctr in the context are stale (the generated code keeps them in
+// locals). The first null call now also logs the host return address (the generated function that made the call:
+// subtract the module base the stall dump prints, then look it up in renut.map), the thread's guest call chain from r1,
+// and asks the stall watchdog for its on-demand dump (every thread, with guest call chains), weak: not on PC.
+extern "C" size_t RexCurrentGuestChain(uint32_t r1, char* out, size_t cap);
+extern "C" void RexRequestStallDump() __attribute__((weak));
+
+[[gnu::noinline]] static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* base) {
   static const bool null_guard = REXCVAR_GET(ncaa_null_call_guard);
   if (null_guard && ctx.last_indirect_target == 0) {
     static std::atomic<uint32_t> null_calls{0};
     const uint32_t n = null_calls.fetch_add(1, std::memory_order_relaxed) + 1;
+    if (n <= 3) {
+      char chain[256];
+      RexCurrentGuestChain(ctx.r1.u32, chain, sizeof(chain));
+      REXLOG_ERROR("[null call #{}] caller: host return {:#x} (trap at {:#x}); guest chain from r1 {:08X}:{}", n,
+                   reinterpret_cast<uintptr_t>(__builtin_extract_return_addr(__builtin_return_address(0))),
+                   reinterpret_cast<uintptr_t>(&InvalidFunctionTrap), ctx.r1.u32, chain);
+      if (n == 1 && RexRequestStallDump)
+        RexRequestStallDump();
+    }
     if (n <= 20 || n % 1000 == 0) {
       REXLOG_ERROR("[null call #{}] skipped: lr {:08X} ctr {:08X} r1 {:08X} r3 {:08X} r4 {:08X} r10 {:08X} r30 {:08X} "
                    "r31 {:08X}",

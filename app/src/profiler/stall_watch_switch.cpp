@@ -17,6 +17,15 @@
 // Port 167: sdk/src/system/xthread.cpp, every guest thread's guest call chain for the on-demand dump.
 extern "C" size_t RexGuestCallChains(char* out, size_t cap);
 
+// nxcaa2014 (2026-12-20, the null-call freeze): the first null guest call (sdk function_dispatcher.cpp) asks for the
+// on-demand dump without the file, so the dump is taken while the workers are still where the freeze began.
+#include "job_trace_switch.inc"
+static std::atomic<bool> g_dumpRequested{ false };
+extern "C" void RexRequestStallDump() {
+    job_trace::Trigger(armGetSystemTick());
+    g_dumpRequested.store(true, std::memory_order_relaxed);
+}
+
 // See os/switch_stall_watch.h. Adapted from the watchdog of battd_nx (source/diag.c): threads are only
 // paused to read their registers and copy the top of their stack, and resumed before anything is formatted,
 // allocated or written, so the watchdog never waits on a lock a paused thread holds; the stack is read from
@@ -455,15 +464,18 @@ namespace
             {
                 polls = 0;
                 struct stat st;
-                if (stat(g_triggerPath.c_str(), &st) == 0)
+                const bool requested = g_dumpRequested.exchange(false, std::memory_order_relaxed);
+                if (requested || stat(g_triggerPath.c_str(), &st) == 0)
                 {
-                    unlink(g_triggerPath.c_str());
+                    if (!requested)
+                        unlink(g_triggerPath.c_str());
                     if (lastFrame != 0)
                         snprintf(header, sizeof(header), "on-demand dump (stall_dump): the last frame %.1f s ago (%llu frames so far)",
                             sinceFrameS, frames);
                     else
                         snprintf(header, sizeof(header), "on-demand dump (stall_dump): no frame yet");
                     Dump(header, sinceReadS);
+                    job_trace::Save(g_triggerPath, requested);
                     // Port 167 (from fnxf_xiii): every guest thread's guest call chain too (sdk xthread.cpp; the file
                     // trigger only, no controller combination).
                     static char chains[16384];
@@ -528,6 +540,8 @@ namespace
                     snprintf(header, sizeof(header), "#%d dump %d: no frame for %.1f s (%llu frames so far)", episode, ++dumps,
                         sinceFrameS, frames);
                     Dump(header, sinceReadS);
+                    if (dumps == 2 || (dumps > 2 && job_trace::firstNull.load(std::memory_order_relaxed)))
+                        job_trace::Save(g_triggerPath, true);
                     lastDump = armGetSystemTick();
                 }
             }
@@ -577,6 +591,7 @@ void os::switch_stall_watch::Start(double seconds, double quiet_seconds, bool wa
         if (R_SUCCEEDED(threadStart(&g_thread)))
         {
             g_started = true;
+            os::switch_cpu_profiler::WriteLogF("[jobs] trace v1 armed, 2048 events per thread\n");
             os::switch_cpu_profiler::WriteLogF("Stall watchdog: thread dumps after %.1f s without a frame, frames over %llu ms counted\n",
                 seconds, (unsigned long long)(HITCH_NS / 1'000'000ull));
             os::switch_cpu_profiler::WriteLogF("Stall watchdog: guest waits in the dumps %s; quiet dumps after %.0f s without a file "

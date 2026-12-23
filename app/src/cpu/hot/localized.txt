@@ -4,3 +4,18 @@
 # (out/console_tests/8_census): the probe on 82468FA0 gave that function a copy, its callers inlined the copy, and
 # Renut's hook on it (hooks/state.cpp, GpuLoadShaderConstants_hook: the camera matrices into the device) never ran.
 # Never give a copy to a function Renut hooks. Taken out again: the release state (no lines here).
+# 2026-12-20: the two hand natives get their copies back, with no census probe (neither is a function Renut hooks; their
+# hooked callee sub_82468ED8 stays a real call). The user: "put the copy lines for the two existing natives back without census".
+82467FD8 per-draw camera constants, hand native n_82467FD8
+82469110 per-slot flush, hand native n_82469110
+# 2026-12-20: the hand natives of ncaa_hand_anim.h (all on the bulk list, so each needs its line here to keep a copy of
+# its own); none is a function Renut hooks (checked: no source outside app/src/cpu/hot names them).
+82A8BE70 skeleton pose with constraints, hand native
+82A84050 bone local matrix, hand native
+8248C830 bone constraints, hand native
+82A96E80 skinning palette with remap, hand native
+8245B8B0 skinning palette, hand native
+82DD69F0 draw record defaults, hand native
+82DE5CC8 draw record copy, hand native
+82FF6A00 C runtime memcpy, library hand native n_82C111C0
+8246AC80 Direct3D state flush, library hand native n_821FBC70

@@ -17,6 +17,11 @@
 
 #include <fmt/format.h>  // blur-nx (2026-11-13): WaitReport
 #include <rex/platform.h>
+#if defined(__SWITCH__)
+#include "../../cpu/ncaa_pool.h"
+#include "../../cpu/ncaa_stands.h"
+#include "../../cpu/ncaa_pacing.h"
+#endif
 
 // Counter 0 of the console profiler: presented frames, which the Status Monitor overlay's FPS (SaltyNX) and the
 // profiler's "game N fps" are made from (sdk/src/ui/switch_perf.cpp; a stub on the PC, me_pc_stubs.cpp).
@@ -134,6 +139,12 @@ struct FrameSample {
 constexpr int kPacingHistory = 256;
 
 struct State {
+  struct GpuGroup {
+    unsigned n = 0, lists = 0;
+    double busy = 0, longest = 0, tail = 0, gap = 0;
+  } groups[3]{};
+  unsigned incomplete = 0;
+  double swap_wait[4]{};
   std::mutex mutex;
   Snapshot snap;
   Clock::time_point last_frame{};
@@ -175,6 +186,9 @@ std::atomic<uint64_t> g_game_frames{0};  // port 593: GameFrames()
 uint64_t GameFrames() { return g_game_frames.load(std::memory_order_relaxed); }
 
 void OnGameFrame() {
+#if defined(__SWITCH__)
+  ncaa_pool::swap_thread = true;
+#endif
   g_game_frames.fetch_add(1, std::memory_order_relaxed);  // port 593
   banjo::renut_gpu::StatsGameFrame();
   banjo::profiler::FrameBoundaryAtSwap();  // blur-nx (2026-11-18): the profiler's frame marks, for a game without Present
@@ -185,6 +199,7 @@ void OnGameFrame() {
   std::lock_guard lock(s.mutex);
   const auto now = Clock::now();
 #if REX_PLATFORM_SWITCH
+  ncaa_pacing::swaps.note();
   const uint64_t now_tick = ReadSystemTick();
 #endif
   if (s.last_frame != Clock::time_point{}) {
@@ -209,6 +224,7 @@ void OnGameFrame() {
       FrameSample fs;
       fs.frame_ms = float(ms);
       const double wait_total = s.frame_wait[0] + s.frame_wait[1] + s.frame_wait[2] + s.frame_wait[3];
+      for (int i = 0; i < 4; ++i) s.swap_wait[i] += s.frame_wait[i];
       fs.cpu_active_ms = float(std::max(0.0, ms - wait_total));
       for (int i = 0; i < 4; ++i) fs.wait_ms[i] = float(s.frame_wait[i]);
       fs.render_ms = float(s.frame_render);
@@ -264,12 +280,21 @@ void OnGameFrame() {
   }
 }
 
-void OnGpuFrame(double ms) {
+void OnGpuFrame(double ms, uint32_t lists, double longest, double tail, double gap) {
   banjo::renut_gpu::StatsGpuFrame(ms);
   banjo::profiler::SetGpuFrameMs(ms);  // the profiler window's "GPU Frame" (package 27: nobody fed it before)
   State& s = S();
   std::lock_guard lock(s.mutex);
   s.gpu_sum += ms;
+  if (lists) {
+    auto& group = s.groups[ms > 25.0 ? 2 : ms > 1000.0 / 60 ? 1 : 0];
+    ++group.n;
+    group.lists += lists;
+    group.busy += ms;
+    group.longest += longest;
+    group.tail += tail;
+    group.gap += gap;
+  } else ++s.incomplete;
   ++s.gpu_n;
   s.gpu.Add(ms);  // blur-nx (2026-11-18, the frame pacing)
   s.frame_gpu = std::max(s.frame_gpu, ms);
@@ -357,6 +382,58 @@ std::string PacingReport() {
   }
   out += fmt::format("\n[renut] frame pacing's bins (a quarter ms each, bin:count): game {}; render {}; gpu {}",
                      g.Bins(), s.render.Bins(), s.gpu.Bins());
+  const double frames = g.n ? g.n : 1;
+  out += fmt::format("\n[ncaa] swap waits ms/frame fence {:.3f} ahead {:.3f} display {:.3f} limiter {:.3f}",
+                     s.swap_wait[0]/frames, s.swap_wait[1]/frames, s.swap_wait[2]/frames, s.swap_wait[3]/frames);
+  for (auto& v : s.swap_wait) v = 0;
+#if defined(__SWITCH__)
+  out += fmt::format("\n[ncaa] perf3 stadium targets (changed sections, cumulative) {} -> {} staged progressive lists {}",
+                     ncaa_stands::requested.load(std::memory_order_relaxed),
+                     ncaa_stands::reduced.load(std::memory_order_relaxed),
+                     ncaa_stands::staged.load(std::memory_order_relaxed));
+  {
+    using namespace ncaa_pacing;
+    auto take = [](ncaa_pacing::Counter &v) { return v.exchange(0, ncaa_pacing::order); };
+    const auto processes = take(sim.processes);
+    const auto updates = take(sim.updates);
+    auto &sw = ncaa_pacing::swaps;
+    out += fmt::format("\n[ncaa7] wall_s {:.4f} sim_s {:.5f} updates {} extra {} invalid {} process {} "
+                       "process_ms {:.2f} boosted {} restore_fail {} renderIG {} poll {} "
+                       "swaps_after_first_update {} no_advance {} multi {}",
+                       seconds, take(sim.elapsedNs)*1e-9, updates, take(sim.extra), take(sim.nonstandard),
+                       processes, take(sim.processTicks)/19200., take(sim.boosted), take(sim.failed),
+                       take(ncaa_pacing::renders), take(sim.polls), sw.total, sw.same, sw.multi);
+    sw.total = sw.same = sw.multi = 0;
+    out += "\n[ncaa7] 82488530 sample 1/64 count:ms sim swap other";
+    for (auto &w : ncaa_pacing::waits)
+      out += fmt::format(" {}:{:.3f}", take(w.count), take(w.ticks)/19200.);
+    out += fmt::format("\n[ncaa8] sim_core2 {} rejected {} sampled assists job:ms empty:ms probes (sim swap other)",
+                       placed.load(order), rejected.load(order));
+    for (auto &w : ncaa_pacing::waits)
+      out += fmt::format(" {}:{:.3f} {}:{:.3f} {}", take(w.jobs), take(w.jobTicks)/19200.,
+                         take(w.empty), take(w.emptyTicks)/19200., take(w.probes));
+  }
+  // Relaxed counters may straddle adjacent reports. Acquisition includes uncontended lock cost.
+  for (int i = 0; i < 2; ++i) {
+    auto& p = ncaa_pool::samples[i];
+    constexpr auto order = std::memory_order_relaxed;
+    const auto worst = p.worst.exchange(0, order);
+    out += fmt::format("\n[ncaa] pool {} ~1/128 n {} acquire_us_sum {:.2f} held_us_sum {:.2f} "
+                       "acquire_ge10us {} max_us {:.2f} head {:08x}",
+                       i ? "swap" : "other", p.n.exchange(0, order), p.acquire.exchange(0, order)/19.2,
+                       p.held.exchange(0, order)/19.2, p.slow.exchange(0, order), (worst >> 32)/19.2,
+                       uint32_t(worst));
+  }
+#endif
+  out += fmt::format("\n[ncaa] GPU by busy ms <=16.67/<=25/>25 (n,mean lists,busy,max list,last list,gap ms) excluded {}",
+                     s.incomplete);
+  s.incomplete = 0;
+  for (auto& b : s.groups) {
+    const double n = b.n ? b.n : 1;
+    out += fmt::format(" | {} {:.2f} {:.3f} {:.3f} {:.3f} {:.3f}",
+                       b.n, b.lists/n, b.busy/n, b.longest/n, b.tail/n, b.gap/n);
+    b = {};
+  }
   s.game = Hist{};
   s.render = Hist{};
   s.gpu = Hist{};

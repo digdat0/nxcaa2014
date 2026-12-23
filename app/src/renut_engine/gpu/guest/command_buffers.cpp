@@ -4789,13 +4789,47 @@ bool TilesOnce(u32 device_va, const u8 *device, u32 command_buffer_va, const std
 }
 }  // namespace
 
+// A Run inherits only groups the recording has not supplied. The first
+// op's vs_set/ps_set are lower bounds on every later op (NewOp ORs bits
+// until BeginRecording starts a new buffer). Nested replays inherit from
+// MergeInherited, which follows the same masks. Keep a complete snapshot
+// for tiles because SameButPredication inspects the entire device.
+static void SnapshotRun(Run &run, const u8 *device, u32 command_buffer_va) {
+#if defined(NCAA_PERF5)
+  static_assert(d3d::kDeviceOffsetPredication >= kTailBegin);
+  if (!(device[native::off::Flags] & 0x20)) {
+    auto it = run.buffers.find(command_buffer_va);
+    if (it != run.buffers.end() && it->second && !it->second->ops.empty()) {
+      const Op &first = it->second->ops.front();
+      run.running.resize(d3d::kDeviceSnapshotSize);
+      u8 *dst = run.running.data();
+      std::memcpy(dst + kFetchBegin, device + kFetchBegin, kFetchBytes);
+      std::memcpy(dst + kTailBegin, device + kTailBegin, kTailBytes);
+      auto inherit = [&](u32 base, uint64_t provided) {
+        ForEachGroupRun(~provided, [&](u32 start, u32 count) {
+          const u32 at = base + start * kConstantGroupBytes;
+          std::memcpy(dst + at, device + at, count * kConstantGroupBytes);
+        });
+      };
+      inherit(kVertexShaderF, first.vs_set);
+      inherit(kPixelShaderF, first.ps_set);
+      static thread_local uint64_t runs = 0, avoided = 0;
+      avoided += kFetchBegin + kConstantGroupBytes * (std::popcount(first.vs_set) + std::popcount(first.ps_set));
+      if (((++runs) & 65535) == 0)
+        RGPU_INFO("[ncaa6] {} command runs, {} snapshot bytes avoided", runs, avoided);
+      return;
+    }
+  }
+#endif
+  run.running.assign(device, device + d3d::kDeviceSnapshotSize);
+}
+
 void QueueRunCommandBuffer(u32 device_va, u32 command_buffer_va) {
   FlushDeferredVertices(device_va);
   const u8 *device = GuestPtr<const u8>(device_va);
   if (!device)
     return;
   auto run = NewRun();  // blur-nx (2026-11-17, blur_renut_run_pool)
-  run->running.assign(device, device + d3d::kDeviceSnapshotSize);
   {
     // blur-nx (2026-11-18, the Renut host batch's census, #28): the time to take the record lock here (the Game Master).
     const bool hb_census = ::renut::gpu::host_batch::CensusOn();
@@ -4809,6 +4843,7 @@ void QueueRunCommandBuffer(u32 device_va, u32 command_buffer_va) {
     }
     CaptureBuffers(command_buffer_va, 0, run->buffers);
   }
+  SnapshotRun(*run, device, command_buffer_va);
   SasrtNoteRunKickRanges(run->buffers, device);  // sasrt-nx (2026-12-03, the vertex explosions at frames ahead 1, part 2)
   // banjo-nx (2026-10-27, banjo_renut_shadow_sort): each captured recording's sorted runs, here and not on the render
   // thread (once a recording: a buffer run again keeps its plan).

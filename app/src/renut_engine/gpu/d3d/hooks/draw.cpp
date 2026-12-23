@@ -13,6 +13,7 @@
  * command buffer records its draws, clears and resolves (command_buffers.h)
  * instead. Neither takes State().mutex here.
  */
+#include "renut_engine/gpu/ncaa_vertices.h"
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -69,22 +70,22 @@ REXCVAR_DEFINE_BOOL(ncaa_renut_composite_readback, true, "Banjo/Enhancements",
 
 // ncaa-nx (2026-12-18, the user: "we can lower resolution of crowd if that helps"): first what the crowd costs. The
 // game's own draw switches (a byte struct at [[0x83E9AD04]], names from sub_82ACD8B8; 0 = the game skips that part),
-// set to 0 at each Present. Names: clusters crowd field seats sideline stadium sun. A/B 732 (banjo_renut_ab_target):
+// set to 0 at each Present. Names: clusters crowd field seats sideline stadium sun. A/B 902 (banjo_renut_ab_target; 732 until the merge with base 987, where the base took 732):
 // the B half puts the game's values back, so the GPU profile splits the cost by half. Changes the picture: a test.
 REXCVAR_DEFINE_STRING(ncaa_draw_skip, "", "NCAA",
                       "Test (changes the picture): the game's draw switches turned off, a comma list of clusters, crowd, "
-                      "field, seats, sideline, stadium, sun. Empty: none. In-run A/B 732")
+                      "field, seats, sideline, stadium, sun. Empty: none. In-run A/B 902")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 // nxcaa2014 (2026-12-19, mid-frame GPU submission): NCAA kicks its ring only at the Swap, so the frame's command lists
 // never end at a kick ("submitted at a kick 0") and the GPU gets the whole frame at the present. Every N draws the game
 // thread now queues what a game kick queues (the deferred vertices, the vertex and texture fills, Video::KickLocked),
 // without the kick's fence: the list ends there once it holds a piece (banjo_deko3d_progressive_submit) and goes to the
-// GPU at the next such kick. The same commands in the same order. In-run A/B 733: the off half adds no kicks.
+// GPU at the next such kick. The same commands in the same order. In-run A/B 903 (733 before base 987): the off half adds no kicks.
 REXCVAR_DEFINE_INT32(ncaa_midframe_kick_draws, 0, "NCAA",
                      "Mid-frame GPU submission: every N game draws a kick is queued as the game's own kicks are, so "
                      "the GPU starts the frame while the rest is still recorded. 0: off (the frame goes at the present). "
-                     "Same pixels. In-run A/B 733")
+                     "Same pixels. In-run A/B 903")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace {
@@ -94,7 +95,7 @@ void NcaaMidFrameKick(u32 device) {
   if (every <= 0 || ++count < every)
     return;
   count = 0;
-  if (banjo::renut_gpu::g_ab_off_plain == 733)
+  if (banjo::renut_gpu::g_ab_off_plain == 903)
     return;
   renut::gpu::FlushDeferredVertices(device);
   banjo::renut_gpu::checks::QueueKickFlush();
@@ -308,7 +309,21 @@ u32 D3DDevice_BeginVertices_hook(u32 device, u32 primitive, u32 vertex_count, u3
   StoreU32(device + d3d::kDeviceOffsetVerticesRingEnd,
            LoadU32(device + u32(offsetof(d3d::Device, m_pRing))));
 
-  const u32 scratch = VerticesScratch(device);
+  const bool recording = IsRecordingCommandBuffer(device);
+  const bool queued = !recording && Active();
+  u32 scratch = 0, lease = 0;
+#if defined(NCAA_PERF5)
+  // Use a separate allocation so oversized and recorded draws can still
+  // overwrite their entire legacy scratch region without touching leases.
+  if (queued && bytes <= ncaa_vertices::stride) {
+    static const u32 arena = records::AllocPhysicalBlock(ncaa_vertices::slots * ncaa_vertices::stride);
+    static thread_local unsigned cursor = 0;
+    if (arena && (lease = ncaa_vertices::pool.tryTake(cursor, u32(bytes))) != 0)
+      scratch = arena + (lease - 1) * ncaa_vertices::stride;
+  }
+#endif
+  if (!scratch)
+    scratch = VerticesScratch(device);
   if (!scratch)
     return 0;
   DrawCall call;
@@ -319,10 +334,14 @@ u32 D3DDevice_BeginVertices_hook(u32 device, u32 primitive, u32 vertex_count, u3
   call.up_vertex_count = vertex_count;
   // Either way the device's previous Begin*Vertices data leaves the scratch
   // before the game writes this draw's over it.
-  if (IsRecordingCommandBuffer(device))
+  if (recording)
     RecordDeferredDraw(device, call, call.up_vertices, u32(bytes));
-  else if (Active())
-    QueueDeferredDraw(device, call, call.up_vertices, u32(bytes));
+  else if (queued) {
+    if (!QueueDeferredDraw(device, call, call.up_vertices, u32(bytes), nullptr, 0, lease) && lease) {
+      ncaa_vertices::pool.give(lease);
+      return VerticesScratch(device);
+    }
+  }
   else
     FlushDeferredVertices(device);
   return scratch;
@@ -695,7 +714,7 @@ void NcaaDrawSkip() {
       if (list.find(name) != std::string::npos)
         st.offsets.push_back(off);
     if (!st.offsets.empty())
-      REXLOG_INFO("[ncaa] ncaa_draw_skip: {} switch(es) off ({}); A/B 732 puts them back in the B half",
+      REXLOG_INFO("[ncaa] ncaa_draw_skip: {} switch(es) off ({}); A/B 902 puts them back in the B half",
                   st.offsets.size(), list);
     return st;
   }();
@@ -708,7 +727,7 @@ void NcaaDrawSkip() {
   u8 *bytes = base ? GuestPtr<u8>(base) : nullptr;
   if (!bytes)
     return;
-  const bool skip = banjo::renut_gpu::g_ab_off_plain != 732;
+  const bool skip = banjo::renut_gpu::g_ab_off_plain != 902;
   for (const u32 off : s.offsets) {
     if (!s.have[off] && bytes[off] != 0) {
       s.saved[off] = bytes[off];

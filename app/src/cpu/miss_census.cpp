@@ -1,5 +1,6 @@
 // renut-ultimate (2026-12-13, game-code batch 3): the model behind miss_census.h. A measurement build only.
 #if defined(RENUT_MISS_CENSUS)
+#include <cmath>
 #include "cpu/miss_census.h"
 #include "cpu/miss_model.h"
 
@@ -11,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
+#include <thread>
 
 namespace {
 
@@ -83,10 +85,10 @@ void Write() {
 }
 
 void Register(RexMissSite& s) {
-  if (s.registered) return;
+  if (std::atomic_ref(s.registered).load(std::memory_order_relaxed)) return;
   std::lock_guard<std::mutex> lock(g_mutex);
-  if (s.registered) return;
-  s.registered = 1;
+  if (std::atomic_ref(s.registered).load(std::memory_order_relaxed)) return;
+  std::atomic_ref(s.registered).store(1, std::memory_order_relaxed);
   s.next = g_sites;
   g_sites = &s;
 }
@@ -167,11 +169,11 @@ void TraceAccess(RexMissSite& s, uint32_t ea, uint32_t kind) {
     b.of = now;
     b.n = 0;
   }
-  if (!s.trace) {
+  if (!std::atomic_ref(s.trace).load(std::memory_order_acquire)) {
     std::lock_guard<std::mutex> lock(g_trace_mutex);
     if (!s.trace) {
       if (!g_trace_names) g_trace_names = std::fopen("logs/miss_trace_sites.txt", "w");
-      s.trace = ++g_trace_sites;
+      std::atomic_ref(s.trace).store(++g_trace_sites, std::memory_order_release);
       if (g_trace_names) std::fprintf(g_trace_names, "%u %s %u\n", s.trace, s.file, s.line);
     }
   }
@@ -203,27 +205,35 @@ thread_local Totals* t_totals = nullptr;
 
 thread_local RexMissSite* rex_miss_last = nullptr;
 
-// NCAA 2014-nx (2026-12-19): the model waits, off, until logs/miss_on (or logs/miss_trace.go) appears, so that the menus
-// run at the plain build's speed and only the busy place pays for the model. Looked for every 2^20th access a thread makes.
-static std::atomic<bool> g_model_on{false};
-thread_local uint32_t t_model_check = 0;
-static bool ModelOn() {
-  if (g_model_on.load(std::memory_order_relaxed)) return true;
-  if ((++t_model_check & 0xFFFFFu) == 0) {
-    for (const char* name : {"logs/miss_on", "logs/miss_trace.go"}) {
-      if (std::FILE* f = std::fopen(name, "r")) {
-        std::fclose(f);
-        g_model_on.store(true, std::memory_order_relaxed);
-        std::fprintf(stderr, "[miss] the model is on (%s)\n", name);
-        return true;
-      }
-    }
-  }
-  return false;
+thread_local const uint8_t* rex_miss_address = nullptr;
+std::atomic<bool> rex_miss_on{false};
+
+std::mutex& RexPoolLock(uint32_t head) {
+  static std::mutex locks[128];
+  return locks[((head >> 4) ^ (head >> 12)) & 127];
 }
 
+// Poll outside the guest threads. Keep the model cold through menus and
+// loading. Start a trace even if no single site reaches 4096 L1 misses.
+static std::jthread watcher([](std::stop_token stop) {
+  while (!stop.stop_requested()) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    if (!rex_miss_on.load(std::memory_order_relaxed)) {
+      for (const char* name : {"logs/miss_on", "logs/miss_trace.go"}) {
+        if (auto* f = std::fopen(name, "r")) {
+          std::fclose(f);
+          rex_miss_on.store(true, std::memory_order_relaxed);
+          std::fprintf(stderr, "[miss] model on (%s)\n", name);
+          break;
+        }
+      }
+    }
+    if (rex_miss_on.load(std::memory_order_relaxed)) TraceAsked();
+  }
+});
+
 void RexMissLoaded(RexMissSite& s, uint32_t ea, uint32_t value) {
-  if (!g_model_on.load(std::memory_order_relaxed)) return;
+  if (!rex_miss_on.load(std::memory_order_relaxed)) return;
   const int32_t d = int32_t(ea - s.last_ea);
   if (d == s.step && d != 0) ++s.regular;
   if (d == s.usual) {
@@ -287,7 +297,7 @@ void RexMissLoaded(RexMissSite& s, uint32_t ea, uint32_t value) {
 
 void RexMissHit(RexMissSite& s, uint32_t ea) {
   rex_miss_last = &s;
-  if (!ModelOn()) return;
+  rex_miss_address = nullptr;
   ++s.n;
   TraceAccess(s, ea, 0);
   Thread<Tag>& t = t_time;
@@ -311,7 +321,6 @@ void RexMissHit(RexMissSite& s, uint32_t ea) {
       t_totals->prefetch_waited = t.prefetch_waited;
       t_totals->accesses = t.now;
       t_totals->prefetches = t.prefetches;
-      TraceAsked();
       const int64_t now = NowMs();
       int64_t next = g_next.load(std::memory_order_relaxed);
       if (next == 0) {
@@ -330,7 +339,7 @@ void RexMissPrefetchFar(uint32_t ea) { t_time.PrefetchFar(SharedL2(), ea); }
 void RexMissPrefetch(uint32_t ea) { t_time.Prefetch(SharedL2(), ea); }
 
 void RexMissDcbt(RexMissSite& s, uint32_t ea) {
-  if (!g_model_on.load(std::memory_order_relaxed)) return;
+  if (!rex_miss_on.load(std::memory_order_relaxed)) return;
   TraceAccess(s, ea, 2);
   RexMissPrefetch(ea);
   RexMissPrefetch(ea + 64);
@@ -339,6 +348,7 @@ void RexMissDcbt(RexMissSite& s, uint32_t ea) {
 // What the byte loops skip (rex/ppc/byte_loops.h): strcmp, strlen, memcmp by length, for logs/miss_text.txt.
 static std::atomic<uint64_t> g_text[3][33];
 void RexTextCensus(int kind, uint32_t n) {
+  if (!rex_miss_on.load(std::memory_order_relaxed)) return;
   if ((g_text[kind][n < 32 ? n : 32].fetch_add(1, std::memory_order_relaxed) & 0xFFFFF) != 0xFFFFF) return;
   if (std::FILE* f = std::fopen("logs/miss_text.txt", "w")) {
     for (int k = 0; k < 3; ++k) {

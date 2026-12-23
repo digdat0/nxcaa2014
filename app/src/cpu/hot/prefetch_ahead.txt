@@ -1,1 +1,9 @@
-# nxcaa2014: empty. The base ships Beautiful Katamari's list here; this game needs its own.
+# Prefetch rules (tools/prefetch_ahead.py), found by tools/prefetch_tune.py on a trace of this game.
+82BE6C3C lines 160 208 269f 628f 692f 756f    # sub_82BE69A0 lwzx r30,r10,r31: without it +0.33 % of the cycles
+82B09F6C array 12 144 208f 96f    # sub_82B09E70 lwzx r31,r9,r19: without it +0.21 % of the cycles
+8245BD3C lines 596 532    # sub_8245BC48 lwz r11,12(r31): without it +0.18 % of the cycles
+8247C338 array 96 0 600 64 180 388f 240f 128f    # sub_8247C310 lwz r4,0(r11): without it +0.13 % of the cycles
+8247CA10 ahead 192    # sub_8247C648 lwz r9,0(r10): without it +0.07 % of the cycles
+831C5014 ahead -64    # sub_831C4FA8 ldx r6,r8,r3: without it +0.06 % of the cycles
+8245BCA8 ahead 64    # sub_8245BC48 lwz r4,76(r31): without it +0.04 % of the cycles
+8247CA44 lines 336 416    # sub_8247C648 lwzu r9,176(r11): without it +0.02 % of the cycles

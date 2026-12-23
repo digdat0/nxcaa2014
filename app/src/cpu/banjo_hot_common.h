@@ -40,7 +40,9 @@ namespace rex::memory {
 extern "C" __attribute__((visibility("hidden"))) u8 rex_card_groups[0x4000];
 }
 namespace banjo::renut_gpu {
+#if !defined(SSASR_NO_AB)
 extern __attribute__((visibility("hidden"))) std::atomic<int> g_ab_off;
+#endif
 }
 namespace banjo::hand {
 extern __attribute__((visibility("hidden"))) uint8_t g_state[];

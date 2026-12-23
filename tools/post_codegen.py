@@ -238,6 +238,12 @@ def main():
             sys.exit(1)
     if codegen_stamp.header(gen, tree) and tree == 'other':
         print('post_codegen: the generated header put back as it was before any step (post_codegen.pch)', flush=True)
+    if not scratch:
+        run(tool('switch_pools.py'), '--gen', gen, '--restore')
+        run(tool('switch_stands.py'), '--gen', gen, '--restore')
+        run(tool('switch_perf4.py'), '--gen', gen, '--restore')
+        run(tool('switch_perf6.py'), '--gen', gen, '--restore')
+        run(tool('switch_perf7.py'), '--gen', gen, '--restore')
     # cpu_aggressive (2026-10-16): the late rewrites below change statements the analyses parse (r1l for ctx.r1,
     # REX_LR_WRITE_SAME, computed gotos, hoisted checks): on a tree that was processed before they are taken back out
     # first, so every analysis sees the text it was written for. On a fresh codegen these find nothing.
@@ -595,10 +601,16 @@ def main():
     run(tool('fixed_ctx.py'), '--gen', gen)
     # renut-ultimate (2026-12-17, port 906, game-code batch 8): the 27 universal codegen edits the predictor and the console kept
     # (tools/codegen_batch8.py; main thread -1.4 %, job -1.5 %, render -2.0 % on Beautiful Katamari). The last step that touches
-    # app/generated, on the finished tree: every edit was written and tested against the text the steps above leave, so nothing runs
-    # after it (the pch gets its macros, the hot copies their sites). RENUT_CODEGEN_BATCH8=0: none; RENUT_CODEGEN_BATCH8_OFF=i310,i412:
+    # app/generated before the NCAA pool guards. Each edit expects the text the steps above leave.
+    # RENUT_CODEGEN_BATCH8=0: none; RENUT_CODEGEN_BATCH8_OFF=i310,i412:
     # these edits off; RENUT_CODEGEN_BATCH8=i310,i412: only these. Not a scratch or module run (they return above).
     run(tool('codegen_batch8.py'), '--gen', gen)
+    # Guard the final pool leaves, including every localized and inline copy.
+    run(tool('switch_stands.py'), '--gen', gen)
+    run(tool('switch_perf4.py'), '--gen', gen)
+    run(tool('switch_perf6.py'), '--gen', gen)
+    run(tool('switch_perf7.py'), '--gen', gen)
+    run(tool('switch_pools.py'), '--gen', gen)
     config = open(os.path.join(APP, 'renut_config.toml'), encoding='utf-8').read()
     extras = [name for key, name in (('non_volatile_as_local', 'non-volatile locals'), ('non_argument_as_local', 'non-argument locals'),
                                      ('fp_mode_lookahead', 'fp mode lookahead'), ('div_inline', 'CPU rounds 1-3'))

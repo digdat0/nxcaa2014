@@ -37,7 +37,7 @@ uint64_t GameFrames();
 
 // Called by the renderer when a frame's GPU time is known (a frame or two
 // after it was submitted).
-void OnGpuFrame(double ms);
+void OnGpuFrame(double ms, uint32_t lists, double longest, double tail, double gap);
 
 // Called by the render thread at the end of each frame's work.
 void OnRenderThreadFrame(double busy_ms);

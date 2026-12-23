@@ -1,6 +1,9 @@
 /**
  * @file    gpu/guest/callbacks.cpp
  */
+#if defined(SSASR_NO_AB)
+#include "renut_engine/gpu/ssasr_no_ab.h"
+#endif
 #include "renut_engine/gpu/guest/callbacks.h"
 
 #include <atomic>
@@ -51,7 +54,9 @@ REXCVAR_DEFINE_BOOL(renut_callbacks_front_seq, true, "Renut",
                     "with the first callback's number before taking the callbacks' lock. Exact. In-run A/B 702")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 namespace banjo::renut_gpu {
+#if !defined(SSASR_NO_AB)
 extern int g_ab_off_plain;
+#endif
 }  // namespace banjo::renut_gpu
 
 namespace renut::gpu {

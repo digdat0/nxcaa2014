@@ -1,6 +1,7 @@
 // banjo-nx (package 28b): banjo_renut_record_worker. See banjo_renut_record.h.
 #include "renut_engine/gpu/banjo_renut_record.h"
 
+#include "renut_engine/gpu/ncaa_constant_packet.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -157,8 +158,10 @@ enum Op : uint16_t {
   kD3BindComputeImage,  // ssasr-nx (2026-12-01, the compute scan-out): plume::Deko3DBindComputeImage
   kD3BlitScaled,  // pgr4-nx (2026-12-11): plume::Deko3DBlitScaled (the upscale's 2D-engine blit, filter 4)
   kD3ResolveLayer,  // pgr4-nx (2026-12-11): plume::Deko3DResolveLayer (a multisampled resolve into a cube face)
+  kNcaaConstants,
   kOpCount
 };
+static_assert(kNcaaConstants == ncaa_constants::opcode);
 
 struct Header {
   uint16_t op;
@@ -247,7 +250,7 @@ constexpr const char *kOpNames[kOpCount] = {
     "D3SharedLines", "D3BindFragTextures", "D3BindMemExport", "D3BindFetchData", "D3FlushL2", "D3DiscardNextDraw",
     "D3SampleMask", "D3NextPrimitive", "D3BufferWait", "D3ReportCounter", "D3ImageTrack", "D3VerifyShared",
     "StageCall", "D3PushUniformRaw", "D3InvalidateZcull", "D3BindComputeImage", "D3BlitScaled",
-    "D3ResolveLayer"};
+    "D3ResolveLayer", "NcaaConstants"};
 static_assert(sizeof(kOpNames) / sizeof(kOpNames[0]) == kOpCount);
 std::string OpCensusReport() {
   if (!OpCensusOn())
@@ -345,12 +348,16 @@ void Worker() {
     Chunk *c = nullptr;
     {
       std::unique_lock lock(g_mutex);
+      unsigned idlePolls = 0;
       while (g_queue.empty() && !g_stop) {
         // banjo-nx (2026-11-21, batch 2): the stage looks for work every poll_us instead of being woken (A/B 186's off
         // half, and the record worker on Vulkan: woken).
-        if (g_deko3d_stage && poll_us > 0 && g_ab_off.load(std::memory_order_relaxed) != 186) {
+        // Keep cheap polling inside bursts. Park between bursts so core 3
+        // stays available to audio. Publish and Stop use this same mutex.
+        if (g_deko3d_stage && poll_us > 0 && g_ab_off.load(std::memory_order_relaxed) != 186 &&
+            idlePolls++ < 2) {
           lock.unlock();
-          std::this_thread::sleep_for(std::chrono::microseconds(poll_us));
+          std::this_thread::sleep_for(std::chrono::microseconds(idlePolls == 1 ? (poll_us + 1) / 2 : poll_us));
           lock.lock();
           continue;
         }
@@ -770,6 +777,12 @@ void Play(plume::RenderCommandList *cmd, const uint8_t *p, const uint8_t *end) {
       break;
     }
     case kD3ImageTrack: plume::Deko3DApplyImageTrack(At<plume::Deko3DImageTrack>(p)); break;
+    case kNcaaConstants:
+      ncaa_constants::play(const_cast<uint8_t *>(p), [cmd](uint64_t address, uint32_t size, uint32_t offset,
+                                     const uint8_t *data, uint32_t bytes) {
+        plume::Deko3DPushUniform(cmd, address, size, offset, data, bytes);
+      }, SwapWordsInPlace);
+      break;
     case kD3PushUniformRaw: {
       const PushUniformHead &u = At<PushUniformHead>(p);
       uint8_t *data = const_cast<uint8_t *>(Array<uint8_t>(p, u.size));

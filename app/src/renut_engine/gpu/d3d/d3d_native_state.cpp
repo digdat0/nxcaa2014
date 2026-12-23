@@ -8,6 +8,9 @@
  * D3DDevice_Set* and the CDevice internals they share. Their register
  * packets, which N&B's D3D writes into the ring, are left out.
  */
+#if defined(SSASR_NO_AB)
+#include "renut_engine/gpu/ssasr_no_ab.h"
+#endif
 #include "renut_engine/gpu/d3d/d3d_native.h"
 #include <rex/latched_switch.h>  // port 459
 #include "renut_engine/gpu/ssasr_host50.h"  // ssasr-nx (2026-11-26, batch 4)
@@ -1177,7 +1180,9 @@ REXCVAR_DECLARE(bool, renut_set_texture_batch);
 REXCVAR_DECLARE(bool, renut_setter_hot_line);
 REXCVAR_DECLARE(bool, renut_setter_device_cached);
 namespace banjo::renut_gpu {
+#if !defined(SSASR_NO_AB)
 extern int g_ab_off_plain;
+#endif
 }  // namespace banjo::renut_gpu
 namespace renut::gpu::native {
 // pgr4-nx (2026-12-10, the game thread's host code; renut_header_prefetch_ahead, A/B 598). The census of e147c on the
@@ -1375,7 +1380,9 @@ void HeaderSeqFrame() {
 
 }  // namespace renut::gpu::native
 namespace banjo::renut_gpu {
+#if !defined(SSASR_NO_AB)
 extern int g_ab_off_plain;
+#endif
 }  // namespace banjo::renut_gpu
 // pgr4-nx (2026-12-10, the game thread's host code; A/B 595): SetStreamSource waits on two guest header lines one after
 // the other, the new buffer's (its address words: 1.0 % of the main game thread on that load in e144) and then the

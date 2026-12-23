@@ -1,6 +1,7 @@
 /**
  * @file    gpu/backend/queued.cpp
  */
+#include "renut_engine/gpu/ncaa_vertices.h"
 #include "renut_engine/gpu/backend/queued.h"
 #include <rex/latched_switch.h>  // port 459
 #include "renut_engine/gpu/host_batch.h"  // blur-nx (2026-11-18, the Renut host batch)
@@ -222,7 +223,12 @@ REXCVAR_DEFINE_INT32(ssasr_renut_host50_learn_chunks, 0, "Banjo/Enhancements",
     .range(0, 16)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 // banjo-nx (2026-10-20, from futari-nx's futari_renut_deferred_chain): see QueueDeferredDraw.
-REXCVAR_DEFINE_BOOL(banjo_renut_deferred_chain, false, "Banjo/Enhancements",
+#if defined(NCAA_PERF5)
+static constexpr auto kNcaaDeferredChain = true;
+#else
+static constexpr auto kNcaaDeferredChain = false;
+#endif
+REXCVAR_DEFINE_BOOL(banjo_renut_deferred_chain, kNcaaDeferredChain, "Banjo/Enhancements",
                     "Renut's renderer (banjo_renut_snapshot_deltas): a Begin*Vertices draw joins the delta chain too "
                     "instead of a whole device copy (made under the chain's lock and queued under it by the next hook's "
                     "FlushDeferredVertices, before any other draw of the device). OFF by default since package 36q: the "
@@ -306,6 +312,7 @@ struct DrawCapture {
   // rebase's device whose shadow copy is still to be made): the submit worker finishes it (FinishStagedCapture) before
   // the render thread sees it, and clears it. In the padding after 'narrowed', on the line the draw writes anyway.
   bool staged = false;
+  uint16_t vertex_lease = 0;
   // pgr4-nx (2026-12-05, the user's 24 h render-thread task): 'held' and 'big' measured on the game thread when the
   // capture is queued (CapturePool::Measure), its vectors' lines there still in that core's cache; the render thread's
   // Give then reads these two instead of the four vectors' capacities (37 % of Give's console samples on that read,
@@ -559,6 +566,10 @@ public:
   void Give(DrawCapture *capture, bool render_thread = false, const GiveHint *hint = nullptr) {
     if (!capture)
       return;
+    if (capture->vertex_lease) {
+      ncaa_vertices::pool.give(capture->vertex_lease);
+      capture->vertex_lease = 0;
+    }
     // pgr4-nx (2026-12-09, A/B 557): the render thread's give-back (every draw) reads the pool's switches from the
     // switch table, filled only here (CapturePoolOn takes the A/B half: a game thread's fill could land after a clear).
     if (render_thread ? ::banjo::renut_gpu::DrawSwitchValue(::banjo::renut_gpu::kDsCapturePoolRt,
@@ -948,6 +959,7 @@ constexpr u32 kDeferredSlots = 64;
 std::atomic<u32> g_deferred_by_device[kDeferredSlots];
 inline std::atomic<u32> &DeferredOf(u32 device_va) { return g_deferred_by_device[(device_va * 2654435761u) >> 26]; }
 // blur-nx (2026-11-13, #52's census): FlushDeferredVertices' copies, for the snapshot report.
+std::atomic<uint64_t> g_leased_vertex_bytes{};
 std::atomic<uint64_t> g_deferred_vertex_bytes{0}, g_deferred_vertex_draws{0};
 
 // banjo-nx (2026-10-20, from sa2-nx, banjo_renut_snapshot_deltas): the delta chain's layout. Of the device's first kDeviceSnapshotSize
@@ -4411,6 +4423,8 @@ std::string SnapshotDeltaReport() {
   if (DeferredChainOn())  // blur-nx (2026-11-13, #51)
     line += fmt::format("; Begin*Vertices deltas in the chain (banjo_renut_deferred_chain), {} draws of another device "
                         "made whole while one waited", cross);
+  line += fmt::format("; [ncaa6] {:.0f} KB vertex copies avoided",
+                      g_leased_vertex_bytes.exchange(0, std::memory_order_relaxed) / 1024.0);
   line += DrawerCensus();  // blur-nx (2026-11-13, M-31)
   line += WordCensusReport();  // pgr4-nx (2026-12-07, renut_word_census: off)
   if (MaterialKeyOn() || MaterialClassesOn())
@@ -4697,8 +4711,8 @@ uint64_t g_backlog_cap = ~uint64_t(0);
     g_capture_pool.PrefetchNextStateForWrite(256);
 }
 
-void QueueDeferredDraw(u32 device_va, const DrawCall &call, const u8 *scratch, u32 bytes,
-                       const u8 *index_scratch, u32 index_bytes) {
+bool QueueDeferredDraw(u32 device_va, const DrawCall &call, const u8 *scratch, u32 bytes,
+                       const u8 *index_scratch, u32 index_bytes, u32 lease) {
   NoteDrawer(device_va);  // blur-nx (2026-11-13, M-31's census)
   FlushDeferredVertices(device_va);
   RunReadyCallbacks();
@@ -4736,14 +4750,15 @@ void QueueDeferredDraw(u32 device_va, const DrawCall &call, const u8 *scratch, u
       g_capture_big_next = false;
       g_capture_full_check = false;
       if (!capture)
-        return;
+        return false;
       std::lock_guard lock(g_deferred_mutex);
       if (!g_deferred.count(device_va))
         DeferredOf(device_va).fetch_add(1, std::memory_order_acq_rel);  // blur-nx (2026-11-17)
+      capture->vertex_lease = uint16_t(lease);
       g_deferred[device_va] = {capture, scratch, bytes, index_scratch, index_bytes};
       g_deferred_count.store(g_deferred.size(), std::memory_order_release);
       g_delta.deferred_device = device_va;  // blur-nx (2026-11-13, #51): cleared when FlushDeferredVertices queues it
-      return;
+      return true;
     }
   }
   DrawCapture *capture = nullptr;
@@ -4758,18 +4773,20 @@ void QueueDeferredDraw(u32 device_va, const DrawCall &call, const u8 *scratch, u
       ++g_delta.whole;
   }
   if (!capture)
-    return;
+    return false;
   if (!scratch) {
     g_capture_pool.Give(capture);
-    return;
+    return false;
   }
   std::lock_guard lock(g_deferred_mutex);
   if (!g_deferred.count(device_va))
     DeferredOf(device_va).fetch_add(1, std::memory_order_acq_rel);  // blur-nx (2026-11-17)
   DeferredDraw &slot = g_deferred[device_va];
   g_capture_pool.Give(slot.capture);  // one not flushed (the original replaced it the same way)
+  capture->vertex_lease = uint16_t(lease);
   slot = {capture, scratch, bytes, index_scratch, index_bytes};
   g_deferred_count.store(g_deferred.size(), std::memory_order_release);
+  return true;
 }
 
 void FlushDeferredVertices(u32 device_va) {
@@ -4800,11 +4817,16 @@ void FlushDeferredVertices(u32 device_va) {
     DeferredOf(device_va).fetch_sub(1, std::memory_order_acq_rel);  // blur-nx (2026-11-17)
     g_deferred_count.store(g_deferred.size(), std::memory_order_release);
   }
-  NoteGrow(kGrowDeferred, deferred.capture->vertices.capacity(), deferred.bytes);  // ssasr-nx (the malloc census)
-  GrowWithRoom(deferred.capture->vertices, deferred.bytes, 8192);
-  if (g_host_round.copy_ahead)  // renut-ultimate (A/B 707)
-    PrefetchLinesForWrite(deferred.capture->vertices.data(), deferred.bytes);
-  deferred.capture->vertices.assign(deferred.scratch, deferred.scratch + deferred.bytes);
+  if (deferred.capture->vertex_lease) {
+    deferred.capture->call.up_vertices = deferred.scratch;
+    g_leased_vertex_bytes.fetch_add(deferred.bytes, std::memory_order_relaxed);
+  } else {
+    NoteGrow(kGrowDeferred, deferred.capture->vertices.capacity(), deferred.bytes);  // ssasr-nx (the malloc census)
+    GrowWithRoom(deferred.capture->vertices, deferred.bytes, 8192);
+    if (g_host_round.copy_ahead)  // renut-ultimate (A/B 707)
+      PrefetchLinesForWrite(deferred.capture->vertices.data(), deferred.bytes);
+    deferred.capture->vertices.assign(deferred.scratch, deferred.scratch + deferred.bytes);
+  }
   if (deferred.index_scratch && deferred.index_bytes) {
     if (g_host_round.index_ahead && deferred.capture->indices.capacity() >= deferred.index_bytes)  // (A/B 753)
       PrefetchLinesForWrite(deferred.capture->indices.data(), deferred.index_bytes);

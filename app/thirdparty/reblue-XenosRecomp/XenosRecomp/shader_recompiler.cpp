@@ -162,9 +162,12 @@ static bool DoWhileOn()
 // Port 916 (evil_within-nx dbd9f88a): setGradientsH / setGradientsV and the fetches that use their gradients (useRegGradients).
 // RENUT_RECOMP_REG_GRADIENTS=0 in the translator's environment: the gradients are left out and such a fetch samples as a
 // plain one, as before.
+// nxcaa2014 (2026-12-20, after the 987 merge): OFF unless RENUT_RECOMP_REG_GRADIENTS=1. This game has its own form of the
+// same fetches (see "nxcaa2014: setGradientsH/V" and regGradients below), from before the merge; with both on, a fetch was
+// named tfetch2DGradGrad and gradH declared twice, and those shaders did not compile. Off keeps the pre-merge shaders.
 static bool RegGradientsOn()
 {
-    static const bool on = [] { const char* v = std::getenv("RENUT_RECOMP_REG_GRADIENTS"); return !(v && v[0] == '0'); }();
+    static const bool on = [] { const char* v = std::getenv("RENUT_RECOMP_REG_GRADIENTS"); return v && v[0] == '1'; }();
     return on;
 }
 

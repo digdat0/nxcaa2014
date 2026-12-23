@@ -100,7 +100,15 @@ enum : uint32_t {
   kXlateMul = 23,    // sub_8223A970
   kViewConstants = 24,  // ncaa: sub_82467FD8
   kSlotFlush = 25,      // ncaa: sub_82469110
-  kNatives = 26
+  // ncaa (2026-12-20): app/src/cpu/hot/ncaa_hand_anim.h
+  kNcaaPose = 26,          // sub_82A8BE70
+  kNcaaBoneLocal = 27,     // sub_82A84050
+  kNcaaConstraint = 28,    // sub_8248C830
+  kNcaaPaletteRemap = 29,  // sub_82A96E80
+  kNcaaPalette = 30,       // sub_8245B8B0
+  kNcaaRecordInit = 31,    // sub_82DD69F0
+  kNcaaRecordCopy = 32,    // sub_82DE5CC8
+  kNatives = 33
 };
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
@@ -1301,6 +1309,9 @@ template <class C, class S>
 }
 
 }  // namespace n_82469110
+
+// ncaa (2026-12-20): the skeletal animation math and the draw record of the draw-submitting thread.
+#include "cpu/hot/ncaa_hand_anim.h"
 
 }  // namespace banjo::hand
 
