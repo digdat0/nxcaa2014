@@ -125,9 +125,9 @@ extern plume::RenderCommandList *g_proxy;
 namespace detail {
 // pgr4-nx (2026-12-09, the inlining pass): inline (the recorder's D3PushUniform: the head, the payload, done).
 [[gnu::always_inline]] inline void PushUniform(uint64_t address, uint32_t uboSize, uint32_t offset, const void *data,
-                                              uint32_t size) {
+                                              uint32_t size, uint32_t sharedLines = 0) {
   uint8_t *const p = EmitInline(kEmitOpD3PushUniform, 24 + ((size_t(size) + 7) & ~size_t(7)));
-  const uint32_t words[4] = {uboSize, offset, size, 0};
+  const uint32_t words[4] = {uboSize, offset, size, sharedLines};
   std::memcpy(p, &address, 8);
   std::memcpy(p + 8, words, 16);
   const uint8_t *const from = static_cast<const uint8_t *>(data);
@@ -196,6 +196,18 @@ void ReportCounter(const plume::RenderQueryPool *pool, uint32_t index, uint32_t 
   uint8_t *const p = EmitInline(kEmitOpDrawIndexed, 20);
   const uint32_t w[6] = {count, instances, first, uint32_t(base), first_instance, 0u};
   std::memcpy(p, w, 24);
+  EmitDone();
+}
+// One reservation, one publish decision and one stage dispatch. The
+// chunk owns both the buffer view and the draw, as on the separate path.
+constexpr uint16_t kEmitIndexedPacket=57;
+[[gnu::always_inline]] inline void IndexedPacket(const plume::RenderIndexBufferView &view, uint32_t count,
+    uint32_t instances, uint32_t first, int32_t base, uint32_t tag) {
+  static_assert(sizeof(view)==24);
+  uint8_t *p=EmitInline(kEmitIndexedPacket,48);
+  const uint32_t words[]={count,instances,first,uint32_t(base),tag,0};
+  std::memcpy(p,&view,24);
+  std::memcpy(p+24,words,24);
   EmitDone();
 }
 [[gnu::always_inline]] inline void SetPipeline(const plume::RenderPipeline *pipeline) {

@@ -23,6 +23,7 @@
 #include <chrono>
 #include <atomic>
 #include "renut_engine/gpu/ncaa_constant_packet.h"
+#include "renut_engine/gpu/ncaa_perf9.h"
 #include <bit>
 #include <cfenv>  // ssasr-nx (2026-12-01): PushPreshaderLocked's rounding mode
 #include <cmath>
@@ -5132,6 +5133,7 @@ enum NxcaaTakeWhy : int {
   kTakeNotCovering, kTakeWhyCount
 };
 uint64_t g_nxcaa_take_why[kTakeWhyCount];
+uint64_t g_n9_fused{}, g_n9_trim{}, g_n9_lines{};
 uint64_t g_n8_extra_covers{}, g_n8_literals{}, g_n8_replay{}, g_n8_single{};
 void DmcFullscreenTakeLocked(const GuestDevice &device, const Targets &t, const ShaderRecord *vs, const ShaderRecord *ps,
                              const DrawCall &call, u32 color_mask) {
@@ -5148,7 +5150,15 @@ void DmcFullscreenTakeLocked(const GuestDevice &device, const Targets &t, const 
   if (mode == 0)
     return;
   const d3d::ControlPacket &cp = device.dev().m_ControlPacket;
-  if ((u32(cp.DepthControl) & 3u) != 0u) {  // stencil or depth test on
+  const u32 coverage_dc = u32(cp.DepthControl);
+#if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
+  // The pipeline disables ALWAYS depth with writes off. Neither face may
+  // reject a fragment. Still require verified full-screen geometry below.
+  const bool no_reject = mode==1 && (coverage_dc & 0x77u)==0x72u;
+#else
+  constexpr bool no_reject=false;
+#endif
+  if ((coverage_dc & 3u) != 0u && !no_reject) {
     ++g_nxcaa_take_why[kTakeState];
     return;
   }
@@ -6064,6 +6074,7 @@ bool ConstGroupsOn_slow_() {
   last.packet_valid = 0;
   last.model = model;
 }
+uint64_t g_n11_trim{}, g_n11_sparse{}, g_n11_indexed{};
 uint64_t g_ncaa_packets = 0, g_ncaa_omitted = 0, g_ncaa_candidates = 0;
 uint64_t g_const_group_pushes = 0, g_const_group_literal_pushes = 0, g_const_group_draws = 0;  // the 10 s line's
 uint64_t g_const_empty_exits = 0;  // pgr4-nx (A/B 535): the 10 s line's
@@ -6111,15 +6122,6 @@ bool LiteralGroupsKeptOn_slow_() {
     last.packet_valid = 0;
     last.packet_address = ubo;
   }
-  // A replay dirty bit indicates a store, even when it re-stored the same value.
-  if (packed && (push & last.packet_valid)) {
-    g_ncaa_candidates += std::popcount(push & last.packet_valid);
-    push = ncaa_constants::filter(push, last.packet_valid, last.bytes,
-                                [&](unsigned g) { return constants.Register(g * 4); });
-    g_ncaa_omitted += std::popcount(requested ^ push);
-    if (tracked) g_n8_replay += std::popcount(requested ^ push);
-    pending &= ~(requested ^ push);
-  }
 #endif
   const bool verify = banjo::renut_gpu::PushConstantsVerifyOn();
   // pgr4-nx (2026-12-08, the 24.4 ms goal; renut_const_push_empty_exit, A/B 535): nothing to push (no group the shader
@@ -6142,23 +6144,78 @@ bool LiteralGroupsKeptOn_slow_() {
   uint64_t pushed_bytes = 0;
 #if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
   if (packed && push) {
-    // The worker owns the packet after publication. Convert its contiguous
-    // payload there, keeping the comparison cache in guest byte order.
+    namespace rec = banjo::renut_gpu::record;
     const bool flush = banjo::renut_gpu::ConstNanFlushOn();
-    const ncaa_constants::Header header{ubo, push, kFloatConstantsUboBytes, unsigned(flush)};
-    u8 *p = banjo::renut_gpu::record::EmitInline(ncaa_constants::opcode, ncaa_constants::payloadBytes(push));
-    std::memcpy(p, &header, sizeof(header));
-    p += sizeof(header);
-    for (uint64_t left = push; left;) {
+    const uint64_t candidates = push & last.packet_valid;
+    g_ncaa_candidates += std::popcount(candidates);
+    // Read each register source once. Delay reservation until the first
+    // change so a completely redundant packet never touches the stream.
+    u8 *packet = nullptr, *out = nullptr;
+    // Build a compact stream in place. Keep the full CPU shadow for
+    // future comparisons. Adjacent changes must remain one GPU write.
+    unsigned previous=65, shift=0, trims=0, suffix=0;
+    for (uint64_t left = requested; left;) {
       const u32 g = std::countl_zero(left);
-      CopyGroupRaw(constants.Register(g * 4), last.bytes + g * 64, p);
-      p += 64;
-      left &= ~ncaa_constants::bit(g);
+      const uint64_t bit = ncaa_constants::bit(g);
+      const auto *src = constants.Register(g * 4);
+      u8 *held = last.bytes + g * 64;
+      if ((candidates & bit) && ncaa_constants::equalGroup(held, src)) {
+        push &= ~bit;
+      } else {
+        if (!packet) {
+          packet = rec::EmitInline(ncaa_constants::opcode, ncaa_constants::payloadBytes(left));
+          out = packet + sizeof(ncaa_constants::Header);
+        }
+        const bool adjacent = previous+1==g;
+        if (!adjacent && previous<64) {
+          if (shift<28) trims |= (suffix/16) << (shift+2);
+          out-=suffix;
+          shift+=4;
+        }
+        previous=g;
+        suffix=0;
+        if ((candidates & bit) && shift<28) {
+          unsigned prefix=0;
+          if (!adjacent) {
+            while (prefix<48 && !std::memcmp(held+prefix,src+prefix,16)) prefix+=16;
+            trims |= (prefix/16)<<shift;
+          }
+          while (suffix+prefix<48 && !std::memcmp(held+48-suffix,src+48-suffix,16)) suffix+=16;
+          // Keep the suffix in reserve in case the next group extends this run.
+          if (prefix) {
+            std::memcpy(held+prefix,src+prefix,64-prefix);
+            std::memcpy(out,src+prefix,64-prefix);
+            out+=64-prefix;
+          } else {
+            CopyGroupRaw(src,held,out);
+            out+=64;
+          }
+        } else {
+          CopyGroupRaw(src,held,out);
+          out+=64;
+        }
+      }
+      left &= ~bit;
     }
-    last.packet_valid |= push;
-    pushed_bytes = 64 * std::popcount(push);
-    ++g_ncaa_packets;
-    banjo::renut_gpu::record::EmitDone();
+    const auto omitted = std::popcount(requested ^ push);
+    g_ncaa_omitted += omitted;
+    if (tracked) g_n8_replay += omitted;
+    pending &= ~requested;
+    if (packet) {
+      if (shift<28) trims |= (suffix/16) << (shift+2);
+      out-=suffix;
+      if (trims) {
+        ++g_n11_sparse;
+        g_n11_trim += ncaa_constants::payloadBytes(push)-unsigned(out-packet);
+      }
+      const ncaa_constants::Header header{ubo, push, kFloatConstantsUboBytes, unsigned(flush)|(trims<<1)};
+      std::memcpy(packet, &header, sizeof(header));
+      ncaa9::finish(rec::g_emit, packet, unsigned(out-packet), ncaa_constants::opcode);
+      last.packet_valid |= push;
+      pushed_bytes = out-packet-sizeof(header);
+      ++g_ncaa_packets;
+      rec::EmitDone();
+    }
   } else
 #endif
   for (uint64_t remaining = push; remaining;) {
@@ -6804,6 +6861,26 @@ void PushSharedConstants(plume::RenderCommandList *cmd, const SharedConstants &s
   } else if (tracked && !PersistentSharedVerifyOn()) {
     u32 differ = g_sc_dirty & ~equal_lines;
     g_sc_dirty = 0;
+#if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
+    if (differ && cmd && cmd == banjo::renut_gpu::record::g_proxy && !banjo::renut_gpu::record::g_record_verify) {
+      static_assert(kSize % 16 == 0);
+      while (differ) {
+        const u32 first = std::countr_zero(differ), run = std::countr_one(differ >> first);
+        const u32 lines = ((1u << run) - 1) << first;
+        const u32 at = first*kLine, end = std::min((first+run)*kLine,kSize);
+        const auto span = ncaa9::changed(held,now,at,end);
+        differ &= ~lines;
+        g_n9_trim += end-at-span.bytes;
+        if (!span.bytes) { ++g_n9_lines; continue; }
+        DiagPushLines(first,run);
+        banjo::renut_gpu::record::detail::PushUniform(ubo,kSize,span.offset,now+span.offset,span.bytes,lines);
+        for (u32 i=span.offset; i<span.offset+span.bytes; i+=16)
+          std::memcpy(held+i,now+i,16);
+        ++g_n9_fused;
+        pushed_bytes += span.bytes;
+      }
+    }
+#endif
 #if defined(PLUME_DEKO3D)
     if (differ)
       banjo::renut_gpu::record::SharedLinesWritten(cmd, differ);  // banjo-nx (2026-10-27)
@@ -20595,6 +20672,18 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
                                                   index_view.format);
       }
     }
+#if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
+    const auto &bound=g_bound.index;
+    if (OpsInline(cmd) && (!g_bound.index_set || !SameReference(bound.buffer,index_view.buffer) ||
+                           bound.size!=index_view.size || bound.format!=index_view.format)) {
+      banjo::renut_gpu::record::detail::IndexedPacket(index_view, geometry.index_count,
+          geometry.instance_count, first_index, base_draw ? int32_t(geometry.whole_base)+whole_place : 0, Pgr3DrawTag());
+      g_bound.index=index_view;
+      g_bound.index_set=true;
+      ++g_n11_indexed;
+    } else
+#endif
+    {
     SetIndexBuffer(cmd, index_view);
     ::renut::gpu::census::Scope draw_scope(::renut::gpu::census::kHostDraw);  // blur-nx (2026-11-17)
 #if defined(PLUME_DEKO3D)
@@ -20605,6 +20694,7 @@ int FastDrawLocked(const u8 *device_state, const DrawCall &call, const ReplayCon
 #endif
       cmd->drawIndexedInstanced(Pgr3DiagCount(geometry.index_count), geometry.instance_count, first_index,
                                 base_draw ? int32_t(geometry.whole_base) + whole_place : 0, Pgr3DrawTag());
+    }
   } else {
     ::renut::gpu::census::Scope draw_scope(::renut::gpu::census::kHostDraw);  // blur-nx (2026-11-17)
 #if defined(PLUME_DEKO3D)
@@ -21296,6 +21386,10 @@ std::string FastDrawReport() {
                        "compare {} (renut_push_constants_skip_compare),",
                        compared, 100.0 * double(same) / double(compared), std::exchange(g_const_skipped, 0));
   }
+  out += fmt::format(" [ncaa11] compact packets {}, GPU upload bytes saved {}, indexed packets {},",
+                     std::exchange(g_n11_sparse,0),std::exchange(g_n11_trim,0),std::exchange(g_n11_indexed,0));
+  out += fmt::format(" [ncaa9] shared pushes fused {}, bytes trimmed {}, unchanged runs {},",
+                     std::exchange(g_n9_fused,0), std::exchange(g_n9_trim,0), std::exchange(g_n9_lines,0));
   out += fmt::format(" [ncaa8] replay groups skipped {}, literal runs skipped {}, extra covers {}, single holders {},",
                      std::exchange(g_n8_replay,0), std::exchange(g_n8_literals,0),
                      std::exchange(g_n8_extra_covers,0), std::exchange(g_n8_single,0));

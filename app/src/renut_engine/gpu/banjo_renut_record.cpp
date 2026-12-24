@@ -137,7 +137,8 @@ namespace {
 
 constexpr int kWorkerPriority = 0x2D;          // just below the render thread (0x2C), above the game's threads (0x3B)
 constexpr size_t kChunkBytes = 256u << 10;     // a chunk of the stream (a command never spans two)
-constexpr size_t kPublishBytes = 64u << 10;    // handed to the worker once this much is recorded...
+// Forced list ends and drains still hand off immediately.
+constexpr size_t kPublishBytes = 64u << 10;
 constexpr uint32_t kPublishCommands = 384;     // ...or this many commands (so it starts early in each list; the PC
                                                // run at 96 woke the worker about 70 times a frame)
 
@@ -158,7 +159,7 @@ enum Op : uint16_t {
   kD3BindComputeImage,  // ssasr-nx (2026-12-01, the compute scan-out): plume::Deko3DBindComputeImage
   kD3BlitScaled,  // pgr4-nx (2026-12-11): plume::Deko3DBlitScaled (the upscale's 2D-engine blit, filter 4)
   kD3ResolveLayer,  // pgr4-nx (2026-12-11): plume::Deko3DResolveLayer (a multisampled resolve into a cube face)
-  kNcaaConstants,
+  kNcaaConstants, kIndexedPacket,
   kOpCount
 };
 static_assert(kNcaaConstants == ncaa_constants::opcode);
@@ -250,7 +251,7 @@ constexpr const char *kOpNames[kOpCount] = {
     "D3SharedLines", "D3BindFragTextures", "D3BindMemExport", "D3BindFetchData", "D3FlushL2", "D3DiscardNextDraw",
     "D3SampleMask", "D3NextPrimitive", "D3BufferWait", "D3ReportCounter", "D3ImageTrack", "D3VerifyShared",
     "StageCall", "D3PushUniformRaw", "D3InvalidateZcull", "D3BindComputeImage", "D3BlitScaled",
-    "D3ResolveLayer", "NcaaConstants"};
+    "D3ResolveLayer", "NcaaConstants", "IndexedPacket"};
 static_assert(sizeof(kOpNames) / sizeof(kOpNames[0]) == kOpCount);
 std::string OpCensusReport() {
   if (!OpCensusOn())
@@ -341,12 +342,14 @@ void Worker() {
 #endif
   static const int poll_us = REXCVAR_GET(banjo_deko3d_command_stage_poll_us);
   static const bool notify_waiters_only = REXCVAR_GET(banjo_deko3d_command_stage_notify_waiters);
+  Chunk *ready = nullptr;
   int cores_applied = g_deko3d_stage ? 1 : 0;  // (moved to core 3 above; the record worker on Vulkan: not followed)
   for (;;) {
     if (g_deko3d_stage)
       FollowStageCores(cores_applied);  // banjo-nx (2026-11-22, A/B 189)
-    Chunk *c = nullptr;
-    {
+    Chunk *c = ready;
+    ready = nullptr;
+    if (!c) {
       std::unique_lock lock(g_mutex);
       unsigned idlePolls = 0;
       while (g_queue.empty() && !g_stop) {
@@ -384,6 +387,14 @@ void Worker() {
       c->used = 0;
       g_free.push_back(c);
       ++g_played;
+#if defined(NCAA_PERF5)
+      // Single consumer. Take the next FIFO entry during retirement, but
+      // complete it separately so Drain and shutdown observe every Play.
+      if (!g_queue.empty()) {
+        ready = g_queue.front();
+        g_queue.pop_front();
+      }
+#endif
       wake = g_done_waiters > 0 || !notify_waiters_only;
     }
     if (wake)
@@ -495,6 +506,7 @@ void PeekPrefetch(const uint8_t *q) {
     }
     break;
   }
+  case kIndexedPacket:
   case kSetIndexBuffer: {
     plume::RenderIndexBufferView v;
     std::memcpy(&v, payload, sizeof(v));
@@ -566,6 +578,11 @@ void Play(plume::RenderCommandList *cmd, const uint8_t *p, const uint8_t *end) {
     }
     case kDispatch: { const U32x4 &d = At<U32x4>(p); cmd->dispatch(d.a, d.b, d.c); break; }
     case kDraw: { const U32x4 &d = At<U32x4>(p); cmd->drawInstanced(d.a, d.b, d.c, d.d); break; }
+    case kIndexedPacket: {
+      const auto &v=At<plume::RenderIndexBufferView>(p);
+      cmd->setIndexBuffer(&v);
+      [[fallthrough]];
+    }
     case kDrawIndexed: {
       const DrawIndexed &d = At<DrawIndexed>(p);
       cmd->drawIndexedInstanced(d.count, d.instances, d.first, d.base, d.first_instance);
@@ -702,6 +719,8 @@ void Play(plume::RenderCommandList *cmd, const uint8_t *p, const uint8_t *end) {
 #if defined(PLUME_DEKO3D)
     case kD3PushUniform: {
       const PushUniformHead &u = At<PushUniformHead>(p);
+      // The non-raw command carries the texture invalidation in its spare word.
+      if (u.pad) plume::Deko3DSharedLinesWritten(cmd, u.pad);
       const uint8_t *data = Array<uint8_t>(p, u.size);
       plume::Deko3DPushUniform(cmd, u.address, u.ubo_size, u.offset, data, u.size);
       if (u.address == g_stage_shared_address && uint64_t(u.offset) + u.size <= g_stage_shared.size())
@@ -860,6 +879,11 @@ public:
         g_queue.push_back(c);
         ++g_published;
         wake = g_worker_waiting;
+        // Take the next free chunk while the same queue lock is held.
+        if (!g_free.empty()) {
+          cur_ = g_free.back();
+          g_free.pop_back();
+        }
       }
       if (wake) {
         g_work.notify_one();
@@ -868,13 +892,6 @@ public:
       g_chunks.fetch_add(1, std::memory_order_relaxed);
       g_commands.fetch_add(g_emit.commands, std::memory_order_relaxed);
       g_emit.commands = 0;
-    }
-    if (!cur_) {
-      std::lock_guard lock(g_mutex);
-      if (!g_free.empty()) {
-        cur_ = g_free.back();
-        g_free.pop_back();
-      }
     }
     if (!cur_)
       cur_ = new Chunk();
@@ -1215,6 +1232,9 @@ static_assert(kEmitOpD3PushUniform == kD3PushUniform && kEmitOpD3SharedLines == 
               kEmitOpD3BindFetchData == kD3BindFetchData && kEmitOpD3PushUniformRaw == kD3PushUniformRaw);
 static_assert(kEmitChunkPublishCommands == kPublishCommands);
 static_assert(kEmitOpSetPipeline == kSetPipeline && sizeof(Ptr) == 8);  // pgr4-nx (A/B 588)
+#if defined(PLUME_DEKO3D)
+static_assert(detail::kEmitIndexedPacket==kIndexedPacket && sizeof(plume::RenderIndexBufferView)==24);
+#endif
 static_assert(kEmitOpDraw == kDraw && kEmitOpDrawIndexed == kDrawIndexed && kEmitOpSetIndexBuffer == kSetIndexBuffer &&
               kEmitOpSetVertexBuffers == kSetVertexBuffers && sizeof(VbHead) == 12 && sizeof(DrawIndexed) == 20 &&
               sizeof(U32x4) == 16);  // pgr4-nx (A/B 588): banjo_renut_record.h's inline draws and binds

@@ -39,6 +39,23 @@ inline void play(uint8_t* p, Push push, Convert convert) {
   Header h;
   std::memcpy(&h, p, sizeof(h));
   p += sizeof(h);
+  // The first seven contiguous runs each have two 2-bit trims, in
+  // units of 16 bytes. A zero nibble retains the original dense format.
+  unsigned trims = h.flush >> 1;
+  if (trims) {
+    while (h.groups) {
+      const unsigned first=std::countl_zero(h.groups);
+      const unsigned count=std::countl_one(h.groups << first);
+      const unsigned prefix=(trims & 3)*16, suffix=((trims>>2)&3)*16;
+      const unsigned bytes=count*64-prefix-suffix;
+      convert(p,bytes,(h.flush & 1)!=0);
+      push(h.address,h.bufferBytes,first*64+prefix,p,bytes);
+      p+=bytes;
+      trims>>=4;
+      h.groups &= first+count==64 ? 0 : (~uint64_t(0) >> (first+count));
+    }
+    return;
+  }
   convert(p, 64u * std::popcount(h.groups), h.flush != 0);
   while (h.groups) {
     const unsigned first = std::countl_zero(h.groups);

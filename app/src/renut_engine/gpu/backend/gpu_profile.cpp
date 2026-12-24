@@ -561,6 +561,14 @@ void BeginList(VideoState &s) {
     // banjo-nx (2026-10-19, GPU): with the per-shader breakdown (a timestamp at nearly every draw), one frame in
     // kShaderSample is timed; the report's averages are over the timed frames (draws are counted in them only).
     static uint32_t frames_seen = 0;
+#if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
+    // Sample the existing target/resolve/overlay marks with a prime period.
+    // Leave explicit profiling sessions and per-shader runs unchanged.
+    static uint32_t sample = 0;
+    if (!slot.regular_profile && !REXCVAR_GET(banjo_renut_diag_gpu_shaders) &&
+        s.device->getCapabilities().queryPools && ++sample % 31 == 0)
+      slot.regular_profile = true;
+#endif
     // banjo-nx (2026-10-28, per-draw night): 8 (was 4): the timed frames' marks and labels cost the render thread.
     constexpr uint32_t kShaderSample = 8;
     if (slot.regular_profile && REXCVAR_GET(banjo_renut_diag_gpu_shaders) && (frames_seen++ % kShaderSample) != 0)
@@ -750,7 +758,8 @@ void Collect(VideoState &s, uint32_t index) {
     }
 #endif
     ++g_frames;
-    Report(REXCVAR_GET(renut_gpu_profile));
+    const double interval=REXCVAR_GET(renut_gpu_profile);
+    Report(interval>0 ? interval : 10.0);
   }
 
   if (diag) {

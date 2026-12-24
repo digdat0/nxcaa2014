@@ -487,7 +487,13 @@ std::unique_ptr<plume::RenderPipeline> Build(const PipelineKey &key, const Pipel
     // compares always rejects no pixel (its fail operation cannot happen); with a write mask of 0, or keep on the pass
     // outcome and on the depth-fail outcome where the depth test can fail, it changes no stencil value either.
     // Both faces so: the stencil off is exact. Counted in the 10 s "[renut] untested GPU rows" line.
+#if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
+    // Keep the guest pipeline key. Drop hardware stencil only after both
+    // faces pass the write-mask and reachable-operation proof below.
+    if (desc.stencilEnabled) {
+#else
     if (desc.stencilEnabled && sasrt::gpu_round::StencilNoopOn()) {
+#endif
       const bool depth_can_fail =
           desc.depthEnabled && desc.depthFunction != plume::RenderComparisonFunction::ALWAYS;
       const auto noop = [&](const auto &f) {

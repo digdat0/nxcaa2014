@@ -404,6 +404,18 @@ std::string PacingReport() {
                        processes, take(sim.processTicks)/19200., take(sim.boosted), take(sim.failed),
                        take(ncaa_pacing::renders), take(sim.polls), sw.total, sw.same, sw.multi);
     sw.total = sw.same = sw.multi = 0;
+    out += fmt::format("\n[ncaa10] renderIG_ms {:.3f} site:last_target:calls:ms", take(renderTicks)/19200.);
+    for (unsigned i : {2u,3u,6u,9u,11u,12u,13u}) {
+      auto &site=ncaa_pacing::sites[i];
+      out += fmt::format(" {}:{:08x}:{}:{:.3f}",i,site.target.load(order),take(site.calls),take(site.ticks)/19200.);
+    }
+    out += fmt::format("\n[ncaa11] priority released/restored {}/{}",take(donations),take(restored));
+    for (unsigned i=0;i<128;i++) {
+      auto &site=ncaa_pacing::phases[i];
+      const auto ticks=take(site.ticks), calls=take(site.calls);
+      if (i%64==0) out += i ? "\n[ncaa11] render site:target:n:ms" : "\n[ncaa11] sim site:target:n:ms";
+      if (ticks>=19200) out += fmt::format(" {}:{:08x}:{}:{:.3f}",i,site.target.load(order),calls,ticks/19200.);
+    }
     out += "\n[ncaa7] 82488530 sample 1/64 count:ms sim swap other";
     for (auto &w : ncaa_pacing::waits)
       out += fmt::format(" {}:{:.3f}", take(w.count), take(w.ticks)/19200.);

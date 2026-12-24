@@ -24,6 +24,7 @@
 #include <arm_neon.h>
 #endif
 #include <vector>
+#include "renut_engine/gpu/ncaa_perf9.h"
 
 #include <fmt/format.h>
 #include <chrono>
@@ -682,7 +683,11 @@ struct DeviceRecording {
 // A RunCommandBuffer's buffer and every buffer it runs in turn, as they were
 // when it was issued: the render thread replays it later, by when the game
 // may be recording the next frame's into the same D3DCommandBuffers.
+#if defined(NCAA_PERF5)
+using BufferSet = ncaa9::Recordings<HostCommandBuffer>;
+#else
 using BufferSet = std::unordered_map<u32, std::shared_ptr<HostCommandBuffer>>;
+#endif
 
 // blur-nx (2026-11-17, the 24-hour run; blur_renut_record_spin): the record mutex. The game threads that record
 // (the frame jobs, Game Master) take it some 30,000 times a second for a microsecond or so; Horizon's mutex parks a
@@ -4869,7 +4874,8 @@ void QueueRunCommandBuffer(u32 device_va, u32 command_buffer_va) {
   // vivapinata-nx (2026-11-11, vivapinata_tiles_once): a tile's run may wait for its twin (TilesOnce).
   if (TilesOnce(device_va, device, command_buffer_va, run))
     return;
-  QueueReplay(run, command_buffer_va, Predication(run->running.data()));
+  const u32 mask = Predication(run->running.data());
+  QueueReplay(std::move(run), command_buffer_va, mask);
 }
 
 void ReleaseCommandBuffer(u32 command_buffer_va) {

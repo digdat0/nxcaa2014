@@ -240,6 +240,8 @@ def main():
         print('post_codegen: the generated header put back as it was before any step (post_codegen.pch)', flush=True)
     if not scratch:
         run(tool('switch_pools.py'), '--gen', gen, '--restore')
+        run(tool('switch_perf11.py'), '--gen', gen, '--restore')
+        run(tool('switch_perf10.py'), '--gen', gen, '--restore')
         run(tool('switch_stands.py'), '--gen', gen, '--restore')
         run(tool('switch_perf4.py'), '--gen', gen, '--restore')
         run(tool('switch_perf6.py'), '--gen', gen, '--restore')
@@ -610,6 +612,8 @@ def main():
     run(tool('switch_perf4.py'), '--gen', gen)
     run(tool('switch_perf6.py'), '--gen', gen)
     run(tool('switch_perf7.py'), '--gen', gen)
+    run(tool('switch_perf10.py'), '--gen', gen)
+    run(tool('switch_perf11.py'), '--gen', gen)
     run(tool('switch_pools.py'), '--gen', gen)
     config = open(os.path.join(APP, 'renut_config.toml'), encoding='utf-8').read()
     extras = [name for key, name in (('non_volatile_as_local', 'non-volatile locals'), ('non_argument_as_local', 'non-argument locals'),
