@@ -21,6 +21,7 @@
 #include "../../cpu/ncaa_pool.h"
 #include "../../cpu/ncaa_stands.h"
 #include "../../cpu/ncaa_pacing.h"
+#include "../gpu/ncaa_submission.h"
 #endif
 
 // Counter 0 of the console profiler: presented frames, which the Status Monitor overlay's FPS (SaltyNX) and the
@@ -409,7 +410,8 @@ std::string PacingReport() {
       auto &site=ncaa_pacing::sites[i];
       out += fmt::format(" {}:{:08x}:{}:{:.3f}",i,site.target.load(order),take(site.calls),take(site.ticks)/19200.);
     }
-    out += fmt::format("\n[ncaa11] priority released/restored {}/{}",take(donations),take(restored));
+    out += fmt::format("\n[ncaa12] kicks after replay {}, immediate {}",
+                       take(ncaa_submission::replayKicks), take(ncaa_submission::immediateKicks));
     for (unsigned i=0;i<128;i++) {
       auto &site=ncaa_pacing::phases[i];
       const auto ticks=take(site.ticks), calls=take(site.calls);

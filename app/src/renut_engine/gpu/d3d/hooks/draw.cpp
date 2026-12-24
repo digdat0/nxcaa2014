@@ -44,6 +44,7 @@
 #include "renut_engine/gpu/banjo_renut_tuning.h"  // ncaa_draw_skip: g_ab_off_plain
 #include "renut_engine/gpu/banjo_renut_checks.h"  // ncaa_midframe_kick_draws: QueueKickFlush
 #include <atomic>
+#include "renut_engine/gpu/ncaa_submission.h"
 #include <string>
 #include <utility>
 #include <rex/logging.h>
@@ -89,18 +90,20 @@ REXCVAR_DEFINE_INT32(ncaa_midframe_kick_draws, 0, "NCAA",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace {
-void NcaaMidFrameKick(u32 device) {
+thread_local ncaa_submission::Cadence cadence;
+void NcaaMidFrameKick(u32 device, unsigned draws=0) {
   static const int32_t every = REXCVAR_GET(ncaa_midframe_kick_draws);
-  static int32_t count = 0;  // the game's render thread only
-  if (every <= 0 || ++count < every)
+  if (!cadence.add(draws ? draws : 1,every) || banjo::renut_gpu::g_ab_off_plain == 903)
     return;
-  count = 0;
-  if (banjo::renut_gpu::g_ab_off_plain == 903)
-    return;
+  (draws ? ncaa_submission::replayKicks : ncaa_submission::immediateKicks).fetch_add(1,std::memory_order_relaxed);
   renut::gpu::FlushDeferredVertices(device);
   banjo::renut_gpu::checks::QueueKickFlush();
 }
 }  // namespace
+
+void ncaa_submission::replay(uint32_t device, unsigned draws) {
+  NcaaMidFrameKick(device, draws);
+}
 
 using namespace renut::gpu;
 
@@ -787,7 +790,7 @@ void D3DDevice_SetPixelShader_hook(u32 device, u32 shader) {
 } // namespace
 
 // ncaa_draw_skip: called at each game Swap (hooks/device.cpp); NCAA never calls Present, so the call is there.
-void NcaaDrawSkipFrame() { NcaaDrawSkip(); }
+void NcaaDrawSkipFrame() { cadence.swap(); NcaaDrawSkip(); }
 
 BANJO_RENUT_HOOK(sub_8246A868, D3DDevice_DrawVertices_hook);  // ncaa: Katamari sub_824D9D08; HAND | D3DDevice_DrawVertices  // katamari-nx: N&B sub_821FB880, signature 0.90 (next 0.77)
 BANJO_RENUT_HOOK(sub_82469D98, D3DDevice_DrawIndexedVertices_hook);  // ncaa: Katamari sub_824DA0F0; HAND | D3DDevice_DrawIndexedVertices  // katamari-nx: N&B sub_8263F358, signature 0.87 (next 0.78)

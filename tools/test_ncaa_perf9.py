@@ -43,7 +43,7 @@ int main(){
  std::mt19937_64 rand(9);
  Page device{},ref{};
  bool packed=true,tracked=true;
- uint64_t g_n11_trim=0,g_n11_sparse=0,g_ncaa_candidates=0,g_ncaa_packets=0,g_ncaa_omitted=0,g_n8_replay=0,ubo=123;
+ uint64_t g_ncaa_candidates=0,g_ncaa_packets=0,g_ncaa_omitted=0,g_n8_replay=0,ubo=123;
  for(unsigned i=0;i<50000;i++){
    if(i==25000) {
      banjo::renut_gpu::flushMode=true;
@@ -66,13 +66,13 @@ int main(){
    assert(c.commands==bool(expected));
    if(expected){
      uint64_t h;std::memcpy(&h,mock::buffer,8);
-     assert((h>>32)<=payloadBytes(expected)+8 && (h&0xffff)==opcode);
+     assert((h>>32)==payloadBytes(expected)+8 && (h&0xffff)==opcode);
      assert(c.wp==mock::buffer+(h>>32));
      assert(c.due==(c.wp>=c.publish_at || c.commands>=c.publish_commands));
      unsigned consumed=32;
      play(mock::buffer+8,[&](auto a,auto size,auto at,const u8 *data,auto bytes){
         assert(a==ubo && at+bytes<=size && size==4096);
-        assert(mock::buffer+consumed==data && bytes && bytes%16==0);
+        assert(mock::buffer+consumed==data && bytes && bytes%64==0 && at%64==0);
         consumed+=bytes;
         std::memcpy(device.data()+at,data,bytes);
      },SwapWordsInPlace);
@@ -80,7 +80,7 @@ int main(){
    }
    assert(device==ref);
  }
- assert(g_n11_trim>0 && g_n11_sparse>0);
+ assert(g_ncaa_packets && g_ncaa_omitted && g_ncaa_omitted<g_ncaa_candidates);
  for(unsigned i=0;i<50000;i++){
    unsigned first=rand()%25, end=std::min(1552u,64*(first+1+unsigned(rand()%(25-first))));
    Page before=device;

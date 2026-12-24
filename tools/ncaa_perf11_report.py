@@ -25,6 +25,11 @@ def summarize(log,first,last):
         if "game frames (" in line and "render thread busy" in line:window+=1
         if window>last:break
         if window<first:continue
+        if "[ncaa12]" in line:
+            if m:=re.search(r'kicks after replay (\d+), immediate (\d+)',line):
+                totals.update(dict(zip(("replay","immediate"),map(int,m.groups()))))
+            if m:=re.search(r'indexed packets (\d+)',line):
+                totals["indexed"]+=int(m[1])
         if "[ncaa11]" not in line:continue
         if "site:target:n:ms" in line:
             for i,t,n,v in re.findall(r' (\d+):([0-9a-f]{8}):(\d+):([\d.]+)',line):
@@ -36,12 +41,17 @@ def summarize(log,first,last):
         if m:=re.search(r'priority released/restored (\d+)/(\d+)',line):
             totals.update(dict(zip(("released","restored"),map(int,m.groups()))))
     if not totals:return
-    print("Priority releases and restores",totals["released"],totals["restored"])
-    print(f'Per swap: {totals["compact"]/frames:.1f} compact packets, '
+    if "replay" in totals:
+        print(f'Per swap: kicks after replay {totals["replay"]/frames:.2f}, immediate {totals["immediate"]/frames:.2f}, '
+              f'{totals["indexed"]/frames:.1f} fused index binds')
+    else:
+        print("Priority releases and restores",totals["released"],totals["restored"])
+        print(f'Per swap: {totals["compact"]/frames:.1f} compact packets, '
           f'{totals["saved"]/frames:.0f} upload bytes saved, {totals["indexed"]/frames:.1f} fused index binds')
     print("Inclusive child times in ms, including waits. Targets are the last observed in each report.")
     for name,base,den in [("82B656B0 per sim process",0,steps),("8250F7D0 per swap",64,frames)]:
         print(name)
+        if not any(base<=i<base+64 for i in site_ms): print("No call-site data recorded")
         for i,t in site_ms.most_common():
             if base<=i<base+64 and t/den>=.01:
                 print(f'{i:3} {t/den:8.3f} ms {calls[i]:8} calls',','.join(sorted(targets[i])))

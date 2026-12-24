@@ -47,16 +47,17 @@ int main(){
      for(int k=0;k<8;k++){
        j.endAssist(false,i!=3);
        int count=0;
-       while(j.probe()) assert(++count<=15);
+       while(j.probe()) assert(++count<=3);
+       assert(count==(i==3 || !k ? 0 : 3));
      }
-     assert(prio==(i==3?0x3a:0x3b));
+     assert(prio==0x3a);
      if(i==0)j.endAssist(true,true);
      if(i==1)j.endAssist(false,false);
      if(i!=2)assert(prio==0x3a);
    }
    assert(prio==0x3a);
  }
- assert(prio==0x3b && donations==3 && restored==3);
+ assert(prio==0x3b);
  std::mt19937 rng(11);
  for(auto &x:mem)x=rng();
  for(int trial=0;trial<10000;trial++){
@@ -97,7 +98,7 @@ int main(){
    assert(r11.u32==dst+(256-ctr.u32)*4);
    assert(!memcmp(ref+dst,mem+dst,r11.u32-dst));
  }
- puts("Build 11 passed priority release/restore, 10000 copies and indexed packets, 3000 vector rows");
+ puts("Passed stable scoped simulation priority, 10000 copies and indexed packets, 3000 vector rows");
 }
 '''
 with tempfile.TemporaryDirectory() as tmp:

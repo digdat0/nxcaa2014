@@ -64,13 +64,18 @@ clamp=block('''if constexpr (std::is_same_v<S, ::banjo::hot::Fast>) {
     }
 }'''.replace('u=__builtin_shufflevector','u=(U)__builtin_shufflevector'))
 
-def phases(t,root,offset):
-    i=t.index('DEFINE_REX_FUNC(sub_'+root+')')
+def phases(t,root,offset,hot=False):
+    if hot:
+        name='f_sub_'+root+'('
+        i=t.index(name,t.index(name)+1)
+        i=t.rindex('\n',0,i)+1
+    else:
+        i=t.index('DEFINE_REX_FUNC(sub_'+root+')')
     j=t.index('\n}',i)
     out=[]
     site=offset
     for line in t[i:j].splitlines(True):
-        hit=re.search(r'REX_CALL_INDIRECT_FUNC_AT\(0x'+root+r', \d+, ctr.u32\)|sub_([A-F0-9]{8})\(ctx, base\)',line)
+        hit=re.search(r'REX_CALL_INDIRECT_FUNC_AT\(0x'+root+r', \d+, ctr.u32\)|sub_([A-F0-9]{8})\(ctx, base[),]',line)
         if hit:
             target='0x'+hit[1]+'u' if hit[1] else 'ctr.u32'
             out.append(block('{ ncaa_pacing::Phase phase('+str(site)+','+target+');'))
@@ -79,18 +84,25 @@ def phases(t,root,offset):
             site+=1
         else:out.append(line)
     assert 15<site-offset<64
+    if hot:
+        assert site-offset=={'82B656B0':51,'8250F7D0':54}[root], (root,site-offset)
+        at=t.index('\n',t.index('#pragma once'))+1
+        return t[:at]+block('#include "../../src/cpu/ncaa_pacing.h"')+t[at:i]+''.join(out)+t[j:]
     at=t.index('\n',t.index('#include "renut_funcs.'))+1
     return t[:at]+block('#include "../src/cpu/ncaa_pacing.h"')+t[at:i]+''.join(out)+t[j:]
 
 changes=[]
 counts=[0]*3
 paths=[a.gen/f'renut_recomp.{n}.cpp' for n in [93,132]]
+hotroots={"n_82B656B0":0,"n_8250F7D0":64}
 for path in paths+sorted((a.gen/'hot').glob('n_*.h')):
     raw=path.read_bytes()
-    if path not in paths and not any(x in raw for x in [b'loc_8308C034:',b'loc_82FF6EC8:',b'loc_82BC1EC0:',b'// NCAA11']):continue
+    if path not in paths and path.stem not in hotroots and not any(x in raw for x in [b'loc_8308C034:',b'loc_82FF6EC8:',b'loc_82BC1EC0:',b'// NCAA11']):continue
     t=re.sub(r'^#if defined\(__SWITCH__\) // NCAA11\n.*?^#endif // NCAA11\n','',raw.decode().replace('\r\n','\n'),flags=re.M|re.S)
     if not a.restore:
-        if path in paths:
+        if path.stem in hotroots:
+            t=phases(t,path.stem[2:],hotroots[path.stem],True)
+        elif path in paths:
             t=phases(t,*[('82B656B0',0),('8250F7D0',64)][paths.index(path)])
         else:
             for k,(label,code) in enumerate([('8308C034',bulk(True)),('82FF6EC8',bulk(False)),('82BC1EC0',clamp)]):

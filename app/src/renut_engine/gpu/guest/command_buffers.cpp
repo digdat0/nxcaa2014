@@ -25,6 +25,7 @@
 #endif
 #include <vector>
 #include "renut_engine/gpu/ncaa_perf9.h"
+#include "renut_engine/gpu/ncaa_submission.h"
 
 #include <fmt/format.h>
 #include <chrono>
@@ -589,6 +590,9 @@ uint64_t g_sort_replayed_runs = 0, g_sort_replayed_draws = 0, g_sort_refused_run
 uint64_t g_sort_verified = 0, g_sort_verify_differ = 0;  // banjo_renut_shadow_sort_verify's
 
 struct HostCommandBuffer {
+  // Capture only child references under the recording lock. Keep their original order.
+  std::vector<u32> children;
+  u32 draw_count = 0;
   std::vector<Op> ops;
   std::vector<u8, DefaultInitAllocator<u8>> arena;
   uint64_t id = 0;  // banjo-nx (2026-10-26): a number per recording (the objects are pooled), for the census
@@ -621,6 +625,8 @@ struct HostCommandBuffer {
   // after its function returned.
   std::vector<std::pair<u32, StackHeaderSet>> stack_headers;
   void ClearSortPlan() {  // (called where a buffer starts a new recording: the stack headers go with the old ops too)
+    children.clear();
+    draw_count = 0;
     sort_runs.clear();
     sort_entries.clear();
     sort_pairs.clear();
@@ -778,7 +784,7 @@ size_t g_free_bytes = 0;  // arena and op capacity of g_free_buffers
 std::atomic<size_t> g_live_buffers{0};
 
 size_t CapacityBytes(const HostCommandBuffer &buffer) {
-  return buffer.arena.capacity() + buffer.ops.capacity() * sizeof(buffer.ops[0]);
+  return buffer.children.capacity() * sizeof(u32) + buffer.arena.capacity() + buffer.ops.capacity() * sizeof(buffer.ops[0]);
 }
 
 // banjo-nx (2026-10-28, the d4 console crash: std::bad_alloc in CopyState's arena growth on a recording thread, the heap
@@ -2498,6 +2504,7 @@ Op *NewOp(u32 device_va, OpKind kind, HostCommandBuffer **out_buffer) {
       ::renut::gpu::host_batch::Add(::renut::gpu::host_batch::kOpGrowths);
   }
   op.kind = kind;
+  buffer.draw_count += kind == OpKind::Draw;
   op.vs_set = set.vs;
   op.ps_set = set.ps;
   // The first op of a buffer follows ops of other buffers: nothing known.
@@ -3825,10 +3832,8 @@ void CaptureBuffers(u32 command_buffer_va, u32 depth, BufferSet &buffers) {
   if (it == g_buffers.end() || !it->second)
     return;
   buffers.emplace(command_buffer_va, it->second);
-  for (const Op &op : it->second->ops) {
-    if (op.kind == OpKind::Run)
-      CaptureBuffers(op.command_buffer, depth + 1, buffers);
-  }
+  for (u32 child : it->second->children)
+    CaptureBuffers(child, depth + 1, buffers);
 }
 
 // sasrt-nx (2026-12-03, the vertex explosions at frames ahead 1, part 2; game thread, at a run): the run's recordings'
@@ -4188,8 +4193,10 @@ std::string ReplayRepeatCensusReport() {
 
 void RecordRun(u32 device_va, u32 command_buffer_va) {
   HostCommandBuffer *buffer = nullptr;
-  if (Op *op = NewOp(device_va, OpKind::Run, &buffer))
+  if (Op *op = NewOp(device_va, OpKind::Run, &buffer)) {
     op->command_buffer = command_buffer_va;
+    buffer->children.push_back(command_buffer_va);
+  }
 }
 
 // ssasr-nx (2026-11-26, batch 4 #15): this device's count of waiting recorded vertices, for the hooks' inline check
@@ -4875,7 +4882,16 @@ void QueueRunCommandBuffer(u32 device_va, u32 command_buffer_va) {
   if (TilesOnce(device_va, device, command_buffer_va, run))
     return;
   const u32 mask = Predication(run->running.data());
+  // Count each captured recording once. Repeated children and predication
+  // make this an estimate for scheduling only. Never split a tile pair.
+  u32 draws = 0;
+#if defined(NCAA_PERF5) && defined(__SWITCH__)
+  if (!(device[native::off::Flags] & 0x20))
+    for (const auto &[va, recording] : run->buffers)
+      if (recording) draws += recording->draw_count;
+#endif
   QueueReplay(std::move(run), command_buffer_va, mask);
+  if (draws) ncaa_submission::replay(device_va, draws);
 }
 
 void ReleaseCommandBuffer(u32 command_buffer_va) {

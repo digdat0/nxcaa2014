@@ -1,5 +1,7 @@
 # The base's documentation
 
+For NCAA Football 14, start with [gameplay recovery, measured performance and next steps](NCAA-performance.md).
+
 The pages in this folder: where to start, what each page is, and how they are kept. The [repository's README](../README.md)
 is the summary of the base itself.
 

@@ -2,6 +2,8 @@
 
 Details and reasons are in `NCAA 2014-notes.md`.
 
+See [performance results and next steps](NCAA-performance.md) for the Build 7 gameplay recovery and the Build 12 test plan.
+
 | Date | Step | What | State |
 |---|---|---|---|
 | 2026-12-03 | 1 | Port tree made from the base, Katamari's parts removed, local git repo | done |
@@ -76,3 +78,22 @@ enut_release_shaders.py -P fix (Python 3.10); NRO 641240cf staged in out\console
 | 2026-12-18 | 6 | Honest ceiling: the 2026-12-09 review (REVIEW-60FPS.md section 5) said 60 fps through real plays does not add up with the pixels held identical (light play 45-55, heavy 35-45). Today: mean 42. The CPU is flat (critical guest thread about 79 % CPU, no function over 4 %; render thread flat, already tuned by earlier ports), so what is left is small pixel-identical items (about 1 ms each) or picture settings | conclusion |
 | 2026-12-18 | 6 | Not tested yet: `renut_format_7e3_rg11b10 = true` (toml, no build): the scene's float buffer as 11:11:10 instead of FP16, half the bytes of the scene target and its resolves; review estimate 2-5 ms of GPU; a small picture change (no alpha in that buffer, less colour precision in bright areas). Needs the user's yes | proposed |
 | 2026-12-18 | 6 | Next build (not started) carries: A/B 95 and 530 defaults back on, `banjo_system_core` default 2 (both committed), plus whatever shader or format change the user accepts | planned |
+| 2026-12-18 | 6 | 7_overlap toml (`rr6_frames_ahead = 2`, `ssasr_handover_pingpong`): 43.0 fps (baselines 40.3-42.1) but a null-call freeze; frames-ahead 2 dropped | measured, dropped |
+| 2026-12-18 | 6 | 8_census build: only 8246B6C8 repeats its inputs (71 %), so memoising saves at most about 0.5 ms; white 3D scene from a probe on Renut-hooked 82468FA0 (fixed, rule noted) | measured, dropped |
+| 2026-12-18 | 6 | "Skip D3D packet writes" withdrawn: 0x8244-0x8248 is mostly the game's own render code; `ssasr_submit_worker` on core 3: exact, no gain (42.1 fps) | measured, not kept |
+| 2026-12-18 | 6 | Resolve census and split: resolves 3.05 ms a frame; `nxcaa_fused_fp10_exact` written (scene's 10-bit resolve in one pass, bit-exact cases only) | built |
+| 2026-12-19 | 6 | 14_crowd_ab (crowd switch hooked at Swap): crowd + seats cost 3.1 fps, GPU 2.4 ms, render thread 1.3 ms; 15_menu_settings: port SMAA never runs in NCAA, upscaling/dynamic resolution no gain | measured |
+| 2026-12-19 | 6 | 16_stack_ab (matched draw counts): C4DF27BD 2.7 ms, D010BFD1 about 1.5, 861FBA37 0.8, EF462022 and all colour resolves about 0; fused fp10 saves about 2.9 ms (kept on) | measured |
+| 2026-12-19 | 6 | 17_midkick (run 026): extra kicks split 0 lists (`banjo_deko3d_kick_submit` off by default on Switch); toml fixed. Run 026 froze with the stack sampler off, so the sampler is not the cause | no result; freeze open |
+| 2026-12-19 | 6 | Audit of base features never set up for NCAA: memory predictor, library natives, threading keys, log-decided keys (memory note ncaa14-base-features-unused) | written |
+| 2026-12-19 | 6 | Base sync: ports 791-987 (4618885d) merged in worktree ncaa-base987, branch base-sync-987 (cb9b00cb, 0b88cf35), never pushed | done |
+| 2026-12-20 | 6 | PC recorder for the predictor: built (exe size and audio fixes, c96a20e1) but three runs never reached gameplay; paused. Threading census from it: striped handle lookup and direct-futex critsec staged in 18_base987; PulseEvent unused | paused |
+| 2026-12-20 | 6 | Merge leftovers fixed: white PC picture (shader helper twice), base gradient form off by default, NCAA A/B 731-733 moved to 901-903 | done |
+| 2026-12-20 | 6 | Hand natives: 7 animation/draw-record natives (`ncaa_hand_anim.h`), memcpy 82FF6A00, state flush 8246AC80, copy lines back for 82467FD8/82469110; PC guard 0 differences, 57,500 side-by-side cases 0 differences | done, uncommitted |
+| 2026-12-20 | 9 | PGO retrained on the worktree; release NRO 137,913,696 bytes on the card | done |
+| 2026-12-20 | 6 | Console run renut_028: 44.1 fps mean, median 44.2, worst 30.8, GPU 17.5 ms (12-19: 41-47); ran the 17_midkick toml by mistake (kicks + splitting on, base A/B 733 flipping); null-call freeze at 22:18, same as 12-18 | measured, within noise |
+| 2026-12-20 | 6 | Freeze analysis: main thread waits forever in job wait sub_82488530 after workers skip null job callbacks; diagnostic build logs the caller and dumps all guest chains on the first null call (NRO built 23:09) | waiting for the console |
+| 2026-12-23 | Performance 6–7 | Higher FPS still felt slow in Build 6. Build 7 prioritized in-game simulation and measured clock advances separately from swaps. Tester reported near-normal play at 38.52 FPS and 90.96% speed. | measured |
+| 2026-12-23 | Performance 8–10 | Build 8 preserved the improved feel. Build 10 set the best measured average of this series at 39.22 FPS and 91.70% speed. | measured |
+| 2026-12-23 | Performance 11 | 37.28 FPS and 89.94% speed. Source and NRO checkpoint published under `build-2026-12-23-perf11`. | measured |
+| 2026-12-23 | Performance 12 | Restored simulation priority throughout waits, revised command capture and GPU submission, enabled timing in hot paths. NRO and unchanged Test C verified on Switch. | 37.82 FPS at 92.85% speed before the menu change, 29.73 FPS at 96.42% with the limiter |

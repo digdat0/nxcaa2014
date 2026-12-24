@@ -15,7 +15,6 @@ struct alignas(64) Sim {
 inline Sim sim;
 inline Counter renders{};
 inline thread_local unsigned depth{};
-inline thread_local bool ownsBoost{};
 inline Counter placed{}, rejected{};
 #if defined(__SWITCH__) && !defined(NCAA_POOL_HOST_TEST)
 extern "C" unsigned RexSwitchProcessCoreMask();
@@ -28,7 +27,6 @@ struct Process {
     bool raised = !depth && RexSwitchCurrentThreadPriority() == 0x3b &&
                   RexSwitchSetCurrentThreadPriorityOk(0x3a);
     Process() {
-        if (raised) ownsBoost=true;
         ++depth;
 #if defined(__SWITCH__) && !defined(NCAA_POOL_HOST_TEST)
         // This guest thread normally has no preferred core. Keep migration
@@ -45,7 +43,6 @@ struct Process {
     ~Process() {
         --depth;
         if (raised) {
-            ownsBoost=false;
             if (!RexSwitchSetCurrentThreadPriorityOk(0x3b)) ++sim.failed;
             sim.boosted.fetch_add(1, order);
         }
@@ -65,21 +62,9 @@ inline void advance(double dt, bool extra) {
 }
 struct alignas(64) WaitStats { Counter count{}, ticks{}, jobs{}, empty{}, jobTicks{}, emptyTicks{}, probes{}; };
 inline WaitStats waits[3];
-// A boosted simulation thread with no runnable assist can starve the normal
-// workers it needs. Relinquish only our scoped boost during sustained misses.
-// A successful assist or any exit restores it. Never park a guest worker.
-inline Counter donations{}, restored{};
+// Keep the boost for the entire simulation process. No scheduler calls
+// inside guest waits. A short bounded probe burst follows repeated misses.
 struct JobSample {
-    bool donated{};
-    void resume() {
-#if !defined(NCAA_POOL_HOST_TEST) || defined(NCAA11_TEST)
-        if (donated) {
-            if (RexSwitchSetCurrentThreadPriorityOk(0x3a)) restored.fetch_add(1,order);
-            else sim.failed.fetch_add(1,order);
-            donated=false;
-        }
-#endif
-    }
     inline static thread_local unsigned seq{};
     uint64_t start = (++seq & 63) ? 0 : ncaa_pool::ticks();
     uint64_t before{}, productive{}, missed{}, jobs{}, empty{}, probes{};
@@ -95,16 +80,8 @@ struct JobSample {
         // callback, or defer the guest watchdog after an assist.
         if (work || !spin) {
             consecutive = remaining = 0;
-            resume();
         } else if (++consecutive >= 2) {
-            remaining = consecutive < 4 ? 3 : consecutive < 8 ? 7 : 15;
-#if (defined(__SWITCH__) && !defined(NCAA_POOL_HOST_TEST)) || defined(NCAA11_TEST)
-            if (consecutive==8 && ownsBoost && !donated && RexSwitchCurrentThreadPriority()==0x3a &&
-                RexSwitchSetCurrentThreadPriorityOk(0x3b)) {
-                donated=true;
-                donations.fetch_add(1,order);
-            }
-#endif
+            remaining = 3;
         }
     }
     bool probe() {
@@ -114,7 +91,6 @@ struct JobSample {
         return true;
     }
     ~JobSample() {
-        resume();
         if (!start) return;
         auto &stats = waits[depth ? 0 : ncaa_pool::swap_thread ? 1 : 2];
         stats.ticks.fetch_add(ncaa_pool::ticks()-start, order);

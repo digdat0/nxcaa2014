@@ -6074,7 +6074,7 @@ bool ConstGroupsOn_slow_() {
   last.packet_valid = 0;
   last.model = model;
 }
-uint64_t g_n11_trim{}, g_n11_sparse{}, g_n11_indexed{};
+uint64_t g_n11_indexed{};
 uint64_t g_ncaa_packets = 0, g_ncaa_omitted = 0, g_ncaa_candidates = 0;
 uint64_t g_const_group_pushes = 0, g_const_group_literal_pushes = 0, g_const_group_draws = 0;  // the 10 s line's
 uint64_t g_const_empty_exits = 0;  // pgr4-nx (A/B 535): the 10 s line's
@@ -6151,14 +6151,13 @@ bool LiteralGroupsKeptOn_slow_() {
     // Read each register source once. Delay reservation until the first
     // change so a completely redundant packet never touches the stream.
     u8 *packet = nullptr, *out = nullptr;
-    // Build a compact stream in place. Keep the full CPU shadow for
-    // future comparisons. Adjacent changes must remain one GPU write.
-    unsigned previous=65, shift=0, trims=0, suffix=0;
+    // Compare and forward whole cache lines. Avoid a second scan for
+    // register boundaries and variable-size copies on the render thread.
     for (uint64_t left = requested; left;) {
-      const u32 g = std::countl_zero(left);
-      const uint64_t bit = ncaa_constants::bit(g);
-      const auto *src = constants.Register(g * 4);
-      u8 *held = last.bytes + g * 64;
+      const u32 group = std::countl_zero(left);
+      const auto bit = ncaa_constants::bit(group);
+      const auto *src = constants.Register(group * 4);
+      auto *held = last.bytes + group * 64;
       if ((candidates & bit) && ncaa_constants::equalGroup(held, src)) {
         push &= ~bit;
       } else {
@@ -6166,34 +6165,8 @@ bool LiteralGroupsKeptOn_slow_() {
           packet = rec::EmitInline(ncaa_constants::opcode, ncaa_constants::payloadBytes(left));
           out = packet + sizeof(ncaa_constants::Header);
         }
-        const bool adjacent = previous+1==g;
-        if (!adjacent && previous<64) {
-          if (shift<28) trims |= (suffix/16) << (shift+2);
-          out-=suffix;
-          shift+=4;
-        }
-        previous=g;
-        suffix=0;
-        if ((candidates & bit) && shift<28) {
-          unsigned prefix=0;
-          if (!adjacent) {
-            while (prefix<48 && !std::memcmp(held+prefix,src+prefix,16)) prefix+=16;
-            trims |= (prefix/16)<<shift;
-          }
-          while (suffix+prefix<48 && !std::memcmp(held+48-suffix,src+48-suffix,16)) suffix+=16;
-          // Keep the suffix in reserve in case the next group extends this run.
-          if (prefix) {
-            std::memcpy(held+prefix,src+prefix,64-prefix);
-            std::memcpy(out,src+prefix,64-prefix);
-            out+=64-prefix;
-          } else {
-            CopyGroupRaw(src,held,out);
-            out+=64;
-          }
-        } else {
-          CopyGroupRaw(src,held,out);
-          out+=64;
-        }
+        CopyGroupRaw(src,held,out);
+        out += 64;
       }
       left &= ~bit;
     }
@@ -6202,13 +6175,7 @@ bool LiteralGroupsKeptOn_slow_() {
     if (tracked) g_n8_replay += omitted;
     pending &= ~requested;
     if (packet) {
-      if (shift<28) trims |= (suffix/16) << (shift+2);
-      out-=suffix;
-      if (trims) {
-        ++g_n11_sparse;
-        g_n11_trim += ncaa_constants::payloadBytes(push)-unsigned(out-packet);
-      }
-      const ncaa_constants::Header header{ubo, push, kFloatConstantsUboBytes, unsigned(flush)|(trims<<1)};
+      const ncaa_constants::Header header{ubo, push, kFloatConstantsUboBytes, unsigned(flush)};
       std::memcpy(packet, &header, sizeof(header));
       ncaa9::finish(rec::g_emit, packet, unsigned(out-packet), ncaa_constants::opcode);
       last.packet_valid |= push;
@@ -21386,8 +21353,7 @@ std::string FastDrawReport() {
                        "compare {} (renut_push_constants_skip_compare),",
                        compared, 100.0 * double(same) / double(compared), std::exchange(g_const_skipped, 0));
   }
-  out += fmt::format(" [ncaa11] compact packets {}, GPU upload bytes saved {}, indexed packets {},",
-                     std::exchange(g_n11_sparse,0),std::exchange(g_n11_trim,0),std::exchange(g_n11_indexed,0));
+  out += fmt::format(" [ncaa12] dense constant packets, indexed packets {},", std::exchange(g_n11_indexed,0));
   out += fmt::format(" [ncaa9] shared pushes fused {}, bytes trimmed {}, unchanged runs {},",
                      std::exchange(g_n9_fused,0), std::exchange(g_n9_trim,0), std::exchange(g_n9_lines,0));
   out += fmt::format(" [ncaa8] replay groups skipped {}, literal runs skipped {}, extra covers {}, single holders {},",
