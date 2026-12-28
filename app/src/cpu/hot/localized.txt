@@ -55,3 +55,25 @@
 831C56B8 Sim component bitset allocator, hand native
 82469370 Swap core draw submit loop, hand native
 82DE98E8 Swap per-object draw record loop, hand native
+# 2026-12-28: perf19 & perf21 hand-written natives (all verified 0 Renut hooks; required here so localize_native gives each its own hook & PC guard).
+824697F8 Swap dirty state push, hand native
+836ACA88 Guest worker compute leaf, hand native
+8366E760 Sim hash/lookup helper, hand native
+8366F4B8 Sim hash/lookup wrapper, hand native
+82468C38 Swap constant/state update, hand native
+82BBCF00 Audio DSP leaf, hand native
+83653AB8 Guest worker bit/stream leaf, hand native
+83BC8398 Sim math/physics helper, hand native
+82DCD010 Swap render helper, hand native
+83BA0D98 Sim solver orchestrator, hand native
+8332C768 Sim AI/pathing helper, hand native
+83101B10 Sim entity lookup, hand native
+830F6F40 Sim entity update, hand native
+83654158 EA RefPack LZ77 compressor, perf21 hand native
+83175DE8 EA animation additive bone blender, perf21 hand native
+8323A5B0 zlib inflate_fast, perf21 hand native
+82AC3DD0 Skeleton pose nlerp/lerp, perf21 hand native
+832BB590 Table-driven CRC32, perf21 hand native
+82AC3BA8 FP16-to-FP32 8-element unpacker, perf21 hand native
+82BB3288 Audio 256-sample envelope follower, perf21 hand native
+831537D0 EA animation skeleton mirror-swap, perf21 hand native

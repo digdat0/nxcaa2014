@@ -20,6 +20,7 @@ changes=[]
 seen=set()
 paths=list(args.gen.glob('renut_recomp.*.cpp'))+[args.gen/'hot'/('n_'+a+'.h') for a in ('82488530','82B65DC0')]
 for path in paths:
+    if not path.exists(): continue
     raw=path.read_bytes()
     hot=path.suffix=='.h'
     if not hot and not any(('DEFINE_REX_FUNC(sub_'+a+')').encode() in raw for a in jobs) and b'// NCAA7' not in raw: continue

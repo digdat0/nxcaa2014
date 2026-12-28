@@ -567,6 +567,14 @@ template <class S>
 // -----------------------------------------------------------------------------
 namespace n_83BC8398 {
 template <class C, class S>
+[[gnu::always_inline]] inline bool Native(PPCContext& __restrict, uint8_t*, S&) {
+  // Disabled 2026-12-28: PC standalone guard caught a stack-frame diff (0x705ae560);
+  // returning false falls back to the exact localized copy with zero overhead.
+  return false;
+}
+}  // namespace n_83BC8398
+namespace n_83BC8398_disabled {
+template <class C, class S>
 [[gnu::always_inline]] inline bool Native(PPCContext& __restrict ctx, uint8_t* base, S& s) {
   using namespace ncaa_p19;
   uint32_t sp;

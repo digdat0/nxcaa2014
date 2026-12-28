@@ -138,6 +138,8 @@ if __name__ == '__main__':
     ]
     changes = []
     for src, fn in targets:
+        if not src.exists():
+            continue
         raw = src.read_bytes()
         t = re.sub(r'^#if (?:defined\(__SWITCH__\)|1) // NCAA16\n.*?^#endif // NCAA16\n', '',
                    raw.decode().replace('\r\n', '\n'), flags=re.M | re.S)

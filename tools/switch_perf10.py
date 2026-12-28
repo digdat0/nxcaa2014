@@ -113,6 +113,7 @@ if __name__=='__main__':
         for root in roots.split(): paths[a.gen/'hot'/('n_'+root+'.h')]=kind
     changes=[]
     for path,kind in paths.items():
+        if not path.exists(): continue
         raw=path.read_bytes()
         t=re.sub(r'^#if defined\(__SWITCH__\) // NCAA10\n.*?^#endif // NCAA10\n','',raw.decode().replace('\r\n','\n'),flags=re.M|re.S)
         if not a.restore:t=patch(t,kind)

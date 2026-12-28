@@ -20,6 +20,7 @@ constexpr auto order = std::memory_order_relaxed;
 struct alignas(64) Sim {
     Counter updates{}, elapsedNs{}, nonstandard{}, processes{}, boosted{}, failed{}, processTicks{}, polls{}, extra{};
     Counter serial{};
+    Counter swapBoosted{}, swapFailed{}, workersPlaced{}, workersRejected{};
 };
 inline Sim sim;
 inline Counter renders{};
@@ -121,6 +122,8 @@ struct TopScope {
     uint32_t key;
     uint64_t start{};
     TopScope(unsigned tid, uint32_t k, unsigned &seq) : tab(tables[tid]), key(k) {
+        // perf22: reverted perf20 mask 0xE worker pinning (excluding Core 0 piled workers onto Core 2/3,
+        // starving Sim 8352B890 by +9 ms/process). Keep default 4-core (0xF) worker affinity.
         if ((++seq & 63u) == 0u) start = ncaa_pool::ticks();
     }
     ~TopScope() {
@@ -243,6 +246,9 @@ inline Counter renderTicks{};
 struct RenderTimer {
     uint64_t start=ncaa_pool::ticks(), before{};
     unsigned current{};
+    // perf22: reverted perf20 Swap 0x3b -> 0x3a boost (equal priority with Sim 0x3a let Swap compete on Core 2).
+    // Keep Swap strictly below Sim (0x3b < 0x3a).
+    bool raised = false;
     void begin(unsigned site, uint32_t target) {
         current=site;
         sites[site].target.store(target,order);
@@ -253,7 +259,13 @@ struct RenderTimer {
         s.ticks.fetch_add(ncaa_pool::ticks()-before,order);
         s.calls.fetch_add(1,order);
     }
-    ~RenderTimer() { renderTicks.fetch_add(ncaa_pool::ticks()-start,order); }
+    ~RenderTimer() {
+        if (raised) {
+            if (!RexSwitchSetCurrentThreadPriorityOk(0x3b)) sim.swapFailed.fetch_add(1, order);
+            sim.swapBoosted.fetch_add(1, order);
+        }
+        renderTicks.fetch_add(ncaa_pool::ticks()-start,order);
+    }
 };
 struct Swaps {
     uint64_t last{}, same{}, multi{}, total{};

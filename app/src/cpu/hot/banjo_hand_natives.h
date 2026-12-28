@@ -1316,6 +1316,8 @@ template <class C, class S>
 #include "cpu/hot/ncaa_sdk_natives.h"
 // ncaa (2026-12-27): perf19 genuine leaf & compute hand-written natives (0 indirect calls, SSASR_MEMBER_REFS_HAND=1).
 #include "cpu/hot/ncaa_hand_perf19.h"
+// ncaa (2026-12-28): perf21 Batch 2 pure-leaf natives (83654158 RefPack compress, 83175DE8 anim blend, 82BBCA08 resampler).
+#include "cpu/hot/ncaa_hand_perf21.h"
 
 }  // namespace banjo::hand
 

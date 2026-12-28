@@ -10,6 +10,7 @@ def block(s):
     return '#if defined(__SWITCH__) // NCAA14\n'+s+'\n#endif // NCAA14\n'
 for path in ('hot/n_82B65DC0.h','renut_recomp.394.cpp','renut_recomp.256.cpp'):
     src=args.gen/path
+    if not src.exists(): continue
     raw=src.read_bytes()
     render='256.cpp' in path
     t=re.sub(r'^#if defined\(__SWITCH__\) // NCAA14\n.*?^#endif // NCAA14\n','',raw.decode().replace('\r\n','\n'),flags=re.M|re.S)

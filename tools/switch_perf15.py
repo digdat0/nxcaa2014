@@ -58,6 +58,7 @@ if __name__=='__main__':
     for root in '82B64A28 8247E820 82B656B0 8352B430 8352B680 8352B788 8352B890 8352BDB0 8352BF40'.split():
         paths[a.gen/'hot'/('n_'+root+'.h')]=root
     for src,root in paths.items():
+        if not src.exists():continue
         raw=src.read_bytes()
         t=re.sub(r'^#if defined\(__SWITCH__\) // NCAA15\n.*?^#endif // NCAA15\n','',raw.decode().replace('\r\n','\n'),flags=re.M|re.S)
         if not a.restore:t=patch(t,root,src.suffix=='.h')

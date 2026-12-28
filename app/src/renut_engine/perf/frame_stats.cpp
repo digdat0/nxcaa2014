@@ -426,6 +426,9 @@ std::string PacingReport() {
     for (auto &w : ncaa_pacing::waits)
       out += fmt::format(" {}:{:.3f} {}:{:.3f} {}", take(w.jobs), take(w.jobTicks)/19200.,
                          take(w.empty), take(w.emptyTicks)/19200., take(w.probes));
+    out += fmt::format("\n[ncaa20] swap_boosted {} swap_fail {} workers_placed {} workers_rej {}",
+                       take(sim.swapBoosted), take(sim.swapFailed),
+                       sim.workersPlaced.load(order), sim.workersRejected.load(order));
   }
   // Relaxed counters may straddle adjacent reports. Acquisition includes uncontended lock cost.
   for (int i = 0; i < 2; ++i) {
