@@ -1,5 +1,7 @@
 # The memory predictor: fetching a game's data before it asks
 
+**NCAA Switch update, December 24, 2026.** The Build 15 ELF passed `tools/check_ncaa_predictor.py` against `out/pool-gpu-diag-c735da86/renut`. Prefetch instructions are present. The console test kept the predictor enabled in both builds, so its individual effect remains unknown. See [Build 15 verification and playtest](NCAA-build15.md).
+
 A guide for any port of the base: what the predictor is, what it is worth, how to make a game's own rules for it, what it
 costs, and what has been tried and lost. The short form of the steps is in both prompts
 ([porting](porting-a-360-game-prompt.md), [rebasing](rebasing-a-port-prompt.md)); the numbers behind it are in
@@ -472,3 +474,9 @@ saves 0.8 % of the main thread's time there and costs 0.2 %; on the console the 
 
 A rule inside a function that a hand-written native replaces never runs; the native can ask for it with the macro
 `REX_PF_SITE_<address>(pointer)`.
+
+## NCAA 14 status (2026-12-20)
+
+Not set up: `prefetch_ahead.txt` and `silent_stores.txt` are empty. The PC recorder attempt of 2026-12-20 failed before
+gameplay (three different failures with `--banjo_cpu_enhancements=false`). Details, fixes made, and how to retry are
+in `docs/NCAA 2014-notes.md`, section "The CPU memory predictor: attempted 12-20, failed".

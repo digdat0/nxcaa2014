@@ -12,7 +12,8 @@ NCAA Football 14 (Xbox 360) running natively on the Nintendo Switch. A static re
 |---|---|
 | Boots, menus, games, stadiums, weather | works |
 | Audio, announcer | works |
-| Full stadium games, Test C | Build 10 averaged 39.22 FPS and 91.70% simulation speed. Build 11 averaged 37.28 FPS and 89.94%. Build 12 averaged 37.82 FPS and 92.85% before the limiter was enabled. |
+| Full stadium games, Test C | Build 14 averaged 38.56 FPS and 93.02% simulation speed. Build 10 averaged 39.22 FPS and 91.70%. |
+| Latest Switch test | [Build 15](docs/NCAA-build15.md) averaged 36.92 FPS and 89.71% simulation speed. Build 14 remains the baseline. |
 | Performance target | Full simulation speed at 50+ FPS, then 60 FPS |
 | Resolution | 1280x720 internal |
 | Shader compile stutter | none with the shader cache from the installer (`deko3d_shaders.bin`) |

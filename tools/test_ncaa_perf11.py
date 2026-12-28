@@ -47,8 +47,8 @@ int main(){
      for(int k=0;k<8;k++){
        j.endAssist(false,i!=3);
        int count=0;
-       while(j.probe()) assert(++count<=3);
-       assert(count==(i==3 || !k ? 0 : 3));
+       while(j.probe()) assert(++count<=8);
+       assert(count==(i==3 || !k ? 0 : k<4 ? 3 : 8));
      }
      assert(prio==0x3a);
      if(i==0)j.endAssist(true,true);

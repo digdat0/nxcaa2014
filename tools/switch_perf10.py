@@ -23,8 +23,12 @@ scan = """
             const auto key = raw & mask;
             const V nonzero = (V)(raw != V{});
             const V occupied = __builtin_shufflevector(nonzero, nonzero, 1,1,3,3);
-            const V take = occupied & (V)((raw & flags) != V{}) & (V)(best > key);
-            best = (take & key) | (~take & best);
+            // Ineligible lanes can never beat even the largest unsigned key.
+            // Break the best -> compare -> blend dependency with unsigned min.
+            const V eligible = occupied & (V)((raw & flags) != V{});
+            const V candidate = key | ~eligible;
+            const V take = (V)(best > candidate);
+            best = (best > candidate) ? candidate : best;
             index = (take & pos) | (~take & index);
             pos += step;
             r11.u64 += l_r7.u64;

@@ -334,6 +334,9 @@ template <class S>
   ctx.fpscr.enableFlushMode();
   PPCVRegister v1, v2, v3, v4;
   simde_mm_store_si128((simde__m128i*)v2.u8, simde_mm_setzero_si128());
+  // A chain frequently consumes the matrix just stored. Keep its exact
+  // VMX bits across iterations. All guest stores and card marks still run.
+  ncaa_anim::VI previous[4]{};
   for (uint32_t i = 0; i < uint32_t(bones); ++i, trans += 16u) {
     const uint32_t o = uint32_t(REX_LOAD_U8(slots + i)) << 4;
     const ncaa_anim::VI t = ncaa_anim::Load(base, trans), p = ncaa_anim::Load(base, o + r6);
@@ -344,11 +347,16 @@ template <class S>
     ncaa_anim::Build(v1, v2, v3, v4, local);
     const int32_t rel = int16_t(REX_LOAD_U16(parents + 2u * i));
     const uint32_t at = (uint32_t(rel + int32_t(i)) << 6) + out;
-    for (uint32_t k = 0; k < 4; ++k) parent[k] = ncaa_anim::Load(base, at + 16u * k);
+    if (i && rel == -1) {
+      for (uint32_t k = 0; k < 4; ++k) parent[k] = previous[k];
+    } else {
+      for (uint32_t k = 0; k < 4; ++k) parent[k] = ncaa_anim::Load(base, at + 16u * k);
+    }
     ncaa_anim::Times(local, parent, m);
     ncaa_anim::Constrain(base, owner, i, m, [] { return true; });
     for (uint32_t k = 0; k < 4; ++k)
       if (!ncaa_anim::Store(base, s, out + 64u * i + 16u * k, m[k])) return true;
+    for (uint32_t k = 0; k < 4; ++k) previous[k] = m[k];
     if (i + 1u == uint32_t(bones)) {
       for (uint32_t k = 0; k < 4; ++k)
         if (!ncaa_anim::Store(base, s, frame + 96u + 16u * k, m[k]) ||

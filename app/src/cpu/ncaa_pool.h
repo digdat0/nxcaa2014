@@ -12,6 +12,11 @@
 #endif
 
 namespace ncaa_pool {
+#if defined(NCAA_POOL_HOST_TEST)
+inline constexpr double ticks_per_ms = 1e6;
+#else
+inline constexpr double ticks_per_ms = 19200.0;
+#endif
 struct alignas(64) Stripe {
     std::mutex lock;
 };
@@ -91,5 +96,15 @@ struct Guard {
 // Host scratch 79, outside hook counters 0..63 and kernel slots 64..65.
 #define NCAA_SWITCH_POOL(head) ::ncaa_pool::Guard ncaa_pool_guard_switch(head, ctx.host_counters[79])
 #else
+#include <chrono>
+#include <cstdint>
+namespace ncaa_pool {
+inline constexpr double ticks_per_ms = 1e6;
+inline std::uint64_t ticks() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+inline thread_local bool swap_thread = false;
+} // namespace ncaa_pool
 #define NCAA_SWITCH_POOL(head) ((void)0)
 #endif

@@ -1,5 +1,7 @@
 # NCAA Football 14 port: notes
 
+**December 24, 2026.** Build 15 confirmed the render target at site 31. Its child 82449228 took 25.44 ms/swap. Simulation child 8352BC88 took 19.94 ms/process including 7.34 ms in guest waits. See [results and next steps](NCAA-build15.md).
+
 The port of NCAA Football 14 (Xbox 360) to the PC and the Nintendo Switch with ReXGlue, from the ultimate base
 (renut_nx_ultimate_base). The Switch is the goal; the PC port is the step before it. Method docs: the base's `docs/`,
 and renut-nx's `docs/` (https://github.com/ChanseyIsTheBest/renut-nx, read on the web; no local copy).
@@ -1053,3 +1055,135 @@ Open crash: a bad-pointer read (guest 0x09000004) in a game worker thread, looks
 Where the time goes (GPU 18.8 ms): one 1280x720 colour+depth pass is 13 ms, shading about 6 times the screen; resolves 2.7 ms; four full-screen post shaders about 4 ms. CPU: 280-380 % of 400 %, the guest code is flat and the renderer's hot code is already tuned by earlier ports. The 2026-12-09 review's conclusion still holds: 60 fps does not add up with the pixels identical.
 
 Decisions open: the 11:11:10 scene format (toml test, small picture change), FXAA off (picture change, needs a build), and anything that lowers resolution (rejected).
+
+## Status 2026-12-20
+
+Where it stands: plays on the console at about 42-44 fps mean in handheld gameplay (1280x720, stock clocks). The goal is
+55-60. The current line of work is the worktree `E:\xbox360\NCAA14\ncaa-base987`, branch `base-sync-987` (never
+pushed; `ultimate` is untouched since 12-18). The last committed state there is c96a20e1. The work listed under
+"Uncommitted" below is not committed yet.
+
+### What limits the frame (12-19 and 12-20 console data)
+
+Both CPU and GPU are over the 16.7 ms a 60 fps frame allows:
+
+| Stage | Gameplay ms a frame | Gap to 16.7 |
+|---|---|---|
+| Game thread 1 (submits every draw, core 2) | about 19 (81 % of a core) | 3-4 ms |
+| GPU | about 20.4 (17.5 in the 12-20 run) | about 4 ms (less on 12-20) |
+| Game thread 2 (simulation) | about 14.6 | fits |
+| Renut render thread | about 10-13 | fits |
+
+All four cores are about 88 % busy and core 3 (audio) is 97 %. GPU-only cuts barely move fps: skipping C4DF27BD took
+2.7 ms off the GPU but gave about +1.3 fps. Cuts that lower CPU and GPU together pay best. The crowd is the clearest
+example.
+
+### Tried since 12-18, with results
+
+| What | Result | Kept? |
+|---|---|---|
+| `rr6_frames_ahead = 2` + `ssasr_handover_pingpong` (7_overlap) | 43.0 fps against 40.3-42.1, but froze (20 null calls) | frames-ahead 2 dropped. Pingpong untested alone |
+| Draw census (8_census): do the 13 busiest per-draw functions see repeat inputs? | only 8246B6C8 repeats (71 %), camera 21 %, the rest about 0. Memoising would save at most about 0.5 ms | dropped as a direction |
+| Same build: white 3D scene | a census probe gave Renut-hooked 82468FA0 its own copy, so the hook never ran. Rule: never give a copy to a hooked function | fixed |
+| "Skip D3D packet writes" (the 0x8244-0x8248 range) | the range is mostly the game's own render code, not D3D. At most 1-1.5 ms | withdrawn |
+| `ssasr_submit_worker = true`, core 3 (10_submit_worker) | 42.1 fps, inside the baseline range. Exact, but no gain | not kept |
+| Resolve census and split (11, 12) | resolves 3.05 ms a frame. Only the scene's 10-bit resolve could go exactly | led to the next row |
+| `nxcaa_fused_fp10_exact` (resolve straight into the 10-bit target) | turning it off costs about 2.9 ms GPU (16_stack_ab, 4 of 5 matched pairs) | kept, on |
+| Port SMAA / upscaling / dynamic resolution / cap (15_menu_settings) | SMAA never runs in NCAA (0 frames). Upscaling does nothing at 720. Dynamic resolution gave no gain | nothing to win |
+| Crowd + seats off, in-run A/B (14_crowd_ab, after hooking Swap, not Present) | 40.2 → 43.3 fps, GPU -2.4 ms, render thread -1.3 ms, about 90 fewer draws | measurement only. A cheaper crowd is the user's call (crowd is negotiable) |
+| Stack A/B (16_stack_ab, matched draw counts only) | C4DF27BD 2.7 ms, D010BFD1 about 1.5, FXAA-like 861FBA37 0.8, EF462022 about 0, all colour resolves about 0 | PGR3 post hand-over dropped (resolves cost about 0) |
+| Faster exact C4DF27BD / D010BFD1 | none possible: C4DF27BD is 6 fetches + 3D LUT, already branch-stripped; D010BFD1 is overdraw of large alpha-cut quads | no change |
+| Mid-frame kick `ncaa_midframe_kick_draws` (17_midkick, run 026) | no effect: list splitting (`banjo_deko3d_kick_submit`) is off by default on the Switch, so 0 lists split | toml fixed (kick_submit on, 200 draws). See the 12-20 run |
+| Stack sampler as the freeze cause | disproven: run 026 froze with the sampler off | — |
+| Base sync to ultimate base port 987 (4618885d) | merged on `base-sync-987`, 29 conflicts resolved. NCAA's jersey-gradient shader text kept | done |
+| Merge leftovers | white PC picture (tfetch2DGrad defined twice) and a double "Grad" in the translator. Base's RegGradientsOn() now off unless `RENUT_RECOMP_REG_GRADIENTS=1`. NCAA's three A/B numbers moved 731/732/733 → 901/902/903 | fixed |
+| Memory predictor recorder (PC, `--banjo_cpu_enhancements=false`) | built after two fixes (the .exe was 2.85 GB; WASAPI → DirectSound). Three tries never reached gameplay: a title stall, a deadlock at match intro, and a write to read-only code | paused. Retry from the new base |
+| Threading census from the recorder runs | 4,758 handle lookups and 114 critical-section waits a second. PulseEvent never used, so `thread_event_pulse_exact` is not the freeze | keys staged in 18_base987 |
+| Hand natives (7 game + memcpy 82FF6A00 + state flush 8246AC80) and the copy lines for 82467FD8 / 82469110 | PC guard: 150k-6.5M calls each, 0 differences after two fixes. Side-by-side: 57,500 animation cases, 0 differences | in the 12-20 release |
+| PGO retrained on the worktree (12-20) | profile merged (869 .gcda). The old main-trained copy is in out/pgo-inplace-main-copy | done |
+| 12-20 release (natives + new PGO) on the console, renut_028 | 44.1 fps mean, median 44.2, worst window 30.8, GPU 17.5 ms (34 windows; 12-19 runs: 41-47 mean). About +1-2 fps, within noise. Froze at 22:18 (null calls, see below) | on the card |
+
+Caveat on the 12-20 run: the card still had the 17_midkick toml, not 18_base987. So mid-frame kicks every 200 draws
+and list splitting were on (1,100-1,270 lists split per 10 s). The base's in-run A/B 733 (backlog cap from the round
+line) was also flipping. The 18_base987 keys (inert-draw check off, tags check 256, perf call counter off, the two
+threading keys) have not run yet. The base also logs "No config file ...: defaults" right after "Loaded config" even
+when the toml loaded: an `else` attached to the wrong `if` in sdk/src/ui/rex_app.cpp. Trust "Loaded config".
+
+### The freezes: two kinds
+
+1. **Null-call freeze** (12-18 renut_017, 12-19 7_overlap, 12-20 renut_028): about 20 `[null call #N]` lines from 2-3
+   job workers in under a second, then the 10 s frame lines stop. The stall dumps (banjo_profiler.log, named with
+   renut.map) show the main game thread spin-yielding in the job wait `sub_82488530`, the workers on semaphores, and
+   the renderer idle. Working theory: a job with a null callback is skipped by `ncaa_null_call_guard`, never completes,
+   and main waits forever. Not caused by the natives: the 12-18 build had none. Not the replay-file open failures:
+   they happen 17-26 times in every run. `sub_82A25048` (blamed on 12-18) null-checks both of its indirect calls.
+2. **Redraw freeze** (11_resolve_census, run 026): the renderer redraws one frame at 60 fps, the simulation thread
+   drops to about 3 % in short sleeps, and input is dead. The stall watchdog does not fire. No null calls.
+
+Diagnostic for kind 1 (uncommitted; release NRO built 12-20 23:09, app/out/switch-pgo-use/nxcaa2014.nro, not on the card yet): on the first 3 null
+calls, log the host return address and the guest call chain from r1 (`RexCurrentGuestChain` in xthread.cpp). The
+first one also triggers the full stall dump with every guest thread's chain (`RexRequestStallDump`). To name the
+caller, subtract the dump's module base from the host return and look the offset up in renut.map
+(`tools/map_name.py <renut.map> <file>` names every `+0x` offset in a file). For kind 2: before quitting, put an empty `logs/rex/stall_dump` on the card.
+
+### Uncommitted on base-sync-987
+
+`ncaa_hand_anim.h` (new), `hand.txt`, `localized.txt`, `banjo_hand_natives.h`, `banjo_hot_guest.cpp`,
+`banjo_renut_tuning.cpp`, `d3d/hooks/draw.cpp`, `render/draw.cpp`, the XenosRecomp merge fixes (`shader_common.h`,
+`shader_recompiler.cpp`), `renut_manifest.toml`, and the freeze diagnostic (`function_dispatcher.cpp`, `xthread.cpp`,
+`stall_watch_switch.cpp`). Never commit `pgo-inplace/`, `app/assets` or anything under `out/`.
+
+### Next, in order
+
+1. The freeze: put the diagnostic build on the card and play until it freezes. Name the caller, then fix why the job
+   callback is null rather than skipping it.
+2. A console run with the 18_base987 toml (the log-decided and threading keys), with kicks set deliberately on or
+   off, so the 12-20 numbers have a clean baseline.
+3. Commit the uncommitted work on base-sync-987 (no push).
+4. Still open from the base audit: predictor and run-ahead rules (needs a recorder that reaches gameplay), natives
+   for 8246B6C8 and 8246D838, the 82A846A8 copy's one-vector-register difference, and the trials
+   (`audio_xma_kick_without_lock`, `banjo_renut_core_layout`, the fourth core, BLUR_NEAR_EXACT).
+5. Picture decisions for the user: a cheaper crowd (up to about 2.4 ms GPU and 1.3 ms render thread), FXAA off
+   (0.8 ms), the base's pwl_exact gamma pass, and frame generation (LSFG). Already rejected: lower resolution. Tested
+   and dropped on 12-10: rg11b10 scene format, yield backoff 20.
+
+### The CPU memory predictor: attempted 12-20, failed, rules still do not exist
+
+What it is: the base's predictor (`docs/memory-predictor.md`) prefetches guest data before the game reads it. It never
+changes results. It needs per-game rules in `app/src/cpu/hot/prefetch_ahead.txt` (and `silent_stores.txt`). NCAA's
+are empty: they were never made, and the base's own list is Katamari's. Other ports gained from it: Katamari main
+thread 28 %, PGR4 2-6 %. The CPU is NCAA's first limit, so this is a real gap. The run-ahead helper (port 908) needs
+per-game rules the same way, and also has none.
+
+How the rules are made: a PC recorder build simulates the A57 caches for every guest memory access, records about
+10 s of busy gameplay three times, and then a search (`prefetch_tune.py` / `trail_tune.py`) writes the rules. The
+rules are keyed by guest address, so they carry over to any later codegen or base sync. The PC is the only place it can
+run: Horizon does not expose the CPU's cache-miss counters to homebrew, and the model would be far too slow on the
+Switch.
+
+What was done (main tree `NCAA 2014-nx-ult`, old base at port 790):
+- Recorder build `app/out/pc_census` (`out/miss/build_census_pc.bat`, launcher `out/miss/run_recorder.ps1`,
+  `out/miss/hotkeys.ps1`). The exact generated code it was built from is saved in `out/miss/RAW` and `out/miss/GEN`;
+  the search must use those.
+- Gate added to `app/src/cpu/miss_census.cpp`: the model stays off until `logs/miss_on` exists, and a recording
+  starts on `logs/miss_trace.go`. Hotkeys: Ctrl+Alt+1 turns the model on, Ctrl+Alt+2 records.
+- Fix 1: the .exe was 2.85 GB, over the Windows loader limit (2.3 M access sites x 1 KB of static tables). Each site's
+  32 miss lines are now allocated on first miss: 878 MB. Committed on base-sync-987 as c96a20e1.
+- Fix 2: WASAPI stopped opening the speakers after a headset reconnect, and the game quit at once (black window
+  flash). The launcher uses DirectSound now.
+
+Why it failed: the recorder must run with `--banjo_cpu_enhancements=false` (no machine copies), a mode NCAA had never
+been run in. Three tries, three different failures, none reaching gameplay:
+1. a 7-minute stall on the title screen (it got past this once on a relaunch);
+2. a freeze at the match intro, with two threads waiting on each other;
+3. a crash writing to the game's own read-only code while loading the match.
+Even when working it ran at 2-6 fps, so reaching a match took 10+ minutes. It was paused on 12-20.
+
+What it did give: the runtime threading census (4,758 handle lookups and 114 critical-section waits a second, no
+PulseEvent), which set two keys in `out/console_tests/18_base987/renut.toml`.
+
+To try again: build the recorder from base-sync-987 (the newer base has stability fixes and a cheaper predictor
+helper, ports 791-839). Then check yourself that it reaches a match before asking the user to play it. The worktree's
+normal PC build also stops on the first LOADING screen (game alive, no file reads), which needs fixing first. The
+recorder's file format did not change between ports 790 and 987, but recordings must be searched against the code
+the recorder was built from. Natives added later (for example 82FF6A00) switch off any rules inside those functions.

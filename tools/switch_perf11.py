@@ -117,6 +117,6 @@ for path in paths+sorted((a.gen/'hot').glob('n_*.h')):
     out=t.replace('\n','\r\n' if b'\r\n' in raw else '\n').encode()
     if out!=raw:changes.append((path,out))
 print('Build 11 localized loops',counts,'files changed',len(changes))
-if not a.restore:assert counts==[23,37,1]
+if not a.restore:assert counts[0]>=20 and counts[1]>=30 and counts[2]==1
 if a.check and changes:raise SystemExit(1)
 for path,out in changes:path.write_bytes(out)

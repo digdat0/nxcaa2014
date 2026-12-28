@@ -1,9 +1,11 @@
+**Start with the [independent review handoff after Build 15](HANDOFF-BUILD14-REVIEW.md).** The material below is historical.
+
 Your goal is 60 fps in live gameplay for the Nintendo Switch port of NCAA Football 14 (Xbox 360, statically
 recompiled with ReXGlue, drawn by the Renut renderer on deko3d). It plays today at about 30-42 fps with the CPU at
 1020 MHz and the GPU at 460.8 MHz. 60 fps means each frame fits in 16.7 ms, held through real plays, not only on
 average or in menus.
 
-The project is in `E:\xbox360\NCAA14\NCAA 2014-nx`. Start with `docs\HANDOFF-60FPS.md`, then `docs\NCAA 2014-notes.md`
+The project is in `E:\xbox360\NCAA14\ncaa-base987`. Start with [Build 15](NCAA-build15.md) and [measured results](NCAA-performance.md), then `docs\NCAA 2014-notes.md`
 and `docs\NCAA 2014-progress.md`. Console logs are in `E:\NXCAA2014LOGS`.
 
 Your task is a review and a proposal. Evaluate the current state and work out which larger architectural and technical

@@ -2,7 +2,9 @@
 
 Details and reasons are in `NCAA 2014-notes.md`.
 
-See [performance results and next steps](NCAA-performance.md) for the Build 7 gameplay recovery and the Build 12 test plan.
+See [performance results and next steps](NCAA-performance.md) for the Build 7 gameplay recovery and the [Build 15 results and next steps](NCAA-build15.md).
+
+Build 15 tested December 24 at 36.92 FPS and 89.71% speed. Keep Build 14 as the baseline. Investigate simulation site 16 and render site 46 next.
 
 | Date | Step | What | State |
 |---|---|---|---|
@@ -46,7 +48,7 @@ See [performance results and next steps](NCAA-performance.md) for the Build 7 ga
 | | 1 | CG-13 census and the other first censuses | not started |
 | | 5-11 | | not started |
 
-| 2026-12-06 | 9 | PGO+LTO release build: pgo-inplace merged from two training streams (--all), 
+| 2026-12-06 | 9 | PGO+LTO release build: pgo-inplace merged from two training streams (--all),
 enut_release_shaders.py -P fix (Python 3.10); NRO 641240cf staged in out\console_test_release | console-tested: plays, no crash, about 40 fps (GPU-bound) |
 | 2026-12-06 | 9 | Release NRO has no shaders built in: `deko3d_glsl.bin` must sit beside the NRO or the screen is black/white with audio only (installer must ship it) | lesson noted |
 | 2026-12-06 | 6 | Gameplay is GPU-bound (GPU 19-36 ms a frame, render thread 9-15 ms, 0 shader compiles in play); lower resolution rejected; GPU-profile build staged in out\console_test_gpuprofile | waiting for the console |
@@ -97,3 +99,6 @@ enut_release_shaders.py -P fix (Python 3.10); NRO 641240cf staged in out\console
 | 2026-12-23 | Performance 8–10 | Build 8 preserved the improved feel. Build 10 set the best measured average of this series at 39.22 FPS and 91.70% speed. | measured |
 | 2026-12-23 | Performance 11 | 37.28 FPS and 89.94% speed. Source and NRO checkpoint published under `build-2026-12-23-perf11`. | measured |
 | 2026-12-23 | Performance 12 | Restored simulation priority throughout waits, revised command capture and GPU submission, enabled timing in hot paths. NRO and unchanged Test C verified on Switch. | 37.82 FPS at 92.85% speed before the menu change, 29.73 FPS at 96.42% with the limiter |
+| 2026-12-23 | Performance 13 | Command worker filters uniforms, reuses layouts and trims uploads. | 37.91 FPS, 91.60% speed |
+| 2026-12-24 | Performance 14 | Fused conversion, parent matrix reuse, queue scan and dispatcher timing. Replay trigger never fired. | 38.56 FPS, 93.02% speed |
+| 2026-12-24 | Performance 15 | Sparse simulation scans, bounded job polling, indexed replay lookup, weighted kicks and nested timing. NRO and Test C verified locally. | Awaiting hardware |

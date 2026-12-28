@@ -90,20 +90,16 @@ REXCVAR_DEFINE_INT32(ncaa_midframe_kick_draws, 0, "NCAA",
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 
 namespace {
-thread_local ncaa_submission::Cadence cadence;
-void NcaaMidFrameKick(u32 device, unsigned draws=0) {
+using ncaa_submission::cadence;
+void NcaaMidFrameKick(u32 device) {
   static const int32_t every = REXCVAR_GET(ncaa_midframe_kick_draws);
-  if (!cadence.add(draws ? draws : 1,every) || banjo::renut_gpu::g_ab_off_plain == 903)
+  if (!cadence.immediate(every) || banjo::renut_gpu::g_ab_off_plain == 903)
     return;
-  (draws ? ncaa_submission::replayKicks : ncaa_submission::immediateKicks).fetch_add(1,std::memory_order_relaxed);
+  ncaa_submission::immediateKicks.fetch_add(1,std::memory_order_relaxed);
   renut::gpu::FlushDeferredVertices(device);
   banjo::renut_gpu::checks::QueueKickFlush();
 }
 }  // namespace
-
-void ncaa_submission::replay(uint32_t device, unsigned draws) {
-  NcaaMidFrameKick(device, draws);
-}
 
 using namespace renut::gpu;
 

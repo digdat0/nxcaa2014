@@ -5,6 +5,7 @@ import subprocess,re
 root=Path(__file__).resolve().parents[1]
 gpu=root/'app/src/renut_engine/gpu'
 src=(gpu/'guest/command_buffers.cpp').read_text()
+assert 'ncaa_submission::replay' not in src and 'recording->draw_count' not in src
 i=src.index('void CaptureBuffers(')
 capture=src[i:src.index('\n}',i)+2]
 for name,start,n in [('82B656B0',0,51),('8250F7D0',64,54)]:
@@ -38,34 +39,31 @@ template<class F> void FlushPending(F fn) {}
 #include "capture.inc"
 int main() {
  using ncaa_submission::Cadence;
+ Cadence edge;
+ for (unsigned i=0;i<99;++i) assert(!edge.immediate(200));
+ assert(!edge.boundary(200,0));
+ assert(!edge.immediate(200));
+ assert(!edge.boundary(200,127) && !edge.boundary(0,128));
+ assert(!edge.boundary(200,72) && edge.boundary(200,1));
+ assert(edge.boundary(200,500) && !edge.boundary(200,0) && !edge.pending);
+ for (int k=0;k<40;k++) assert(edge.boundary(200,10)==(k==39));
  Cadence c;
- for (unsigned i=0;i<199;i++) assert(!c.add(1,200));
- assert(c.add(1,200));
- assert(c.add(700,200));
- assert(!c.add(0,200));
- c.swap();
- assert(!c.add(199,200));
- assert(c.add(1,200));
- assert(!c.add(224,200));
- assert(c.add(1,200));
- assert(c.add(225,200));
- assert(c.add(225,200));
- assert(!c.add(700,200));
- c.swap();
- assert(c.frame==0 && c.pieces==0 && c.pending==0);
- assert(!c.add(500,0) && !c.add(500,-1));
+ assert(!c.immediate(0) && !c.immediate(-1));
+ for (unsigned i=0;i<199;i++) assert(!c.immediate(200));
+ assert(c.immediate(200));
+ assert(c.immediate(1));
  std::mt19937 rng(12);
  for(unsigned trial=0;trial<10000;trial++){
     Cadence a;
-    unsigned emitted=0;
-    for(unsigned i=0;i<40;i++){
+    unsigned count=0;
+    for(unsigned frame=0;frame<10;frame++){
         unsigned draws=rng()%801;
-        if(a.add(draws,200)) {
-            assert(draws && !a.pending);
-            ++emitted;
+        for(unsigned i=0;i<draws;i++) {
+            ++count;
+            assert(a.immediate(200)==(count%200==0));
         }
+        assert(a.pending==2*(count%200));
     }
-    assert(emitted<=4 && a.pieces==emitted);
     g_buffers.clear();
     std::vector<std::vector<unsigned>> ops(24);
     for(unsigned j=1;j<24;j++){
@@ -91,7 +89,7 @@ int main() {
     auto it=result.begin();
     for(auto x:ref){assert(it->first==x && it->second==g_buffers[x]); ++it;}
  }
- puts("10000 mixed cadence and nested recording cases passed");
+ puts("10000 immediate cadence and nested recording cases passed");
 }
 '''
 with TemporaryDirectory() as tmp:

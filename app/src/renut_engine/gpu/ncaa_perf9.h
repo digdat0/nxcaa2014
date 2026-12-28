@@ -11,17 +11,28 @@ namespace ncaa9 {
 template<class T> class Recordings {
   using Item = std::pair<uint32_t, std::shared_ptr<T>>;
   std::vector<Item> items;
+  // VA index for nested replays. Verify both the index and key, even
+  // after reuse. Collisions use the original ordered lookup.
+  unsigned index[32]{};
+  static unsigned slot(uint32_t va) { return (va*0x9e3779b9u)>>27; }
 public:
   auto begin() const { return items.begin(); }
   auto end() const { return items.end(); }
   auto size() const { return items.size(); }
   auto find(uint32_t va) const {
+    if (items.size() > 4) {
+      const unsigned i=index[slot(va)];
+      if (i < items.size() && items[i].first == va) return begin()+i;
+    }
     auto it = begin();
     while (it != end() && it->first != va) ++it;
     return it;
   }
   bool contains(uint32_t va) const { return find(va) != end(); }
-  void emplace(uint32_t va, const std::shared_ptr<T>& buffer) { items.emplace_back(va,buffer); }
+  void emplace(uint32_t va, const std::shared_ptr<T>& buffer) {
+    index[slot(va)] = unsigned(items.size());
+    items.emplace_back(va,buffer);
+  }
   void clear() { items.clear(); }
 };
 

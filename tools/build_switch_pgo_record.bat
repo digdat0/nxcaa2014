@@ -9,5 +9,5 @@ set "ROOT=%~dp0.."
 if "%BUILD_DIR%"=="" set "BUILD_DIR=%ROOT%\app\out\switch-pgo-gen"
 if "%JOBS%"=="" set "JOBS=1"
 if "%IN_PLACE%"=="" set "IN_PLACE=ON"
-set "CMAKE_EXTRA=-DBANJO_PGO=generate -DBANJO_SWITCH_LTO=ON -DBANJO_SWITCH_LTO_JOBS=1 %CMAKE_EXTRA%"
+set "CMAKE_EXTRA=-DBANJO_PGO=generate -DBANJO_SWITCH_LTO=ON -DBANJO_SWITCH_LTO_JOBS=4 -DBANJO_RENUT_RELEASE_SHADERS=ON %CMAKE_EXTRA%"
 call "%~dp0build_switch.bat" %*

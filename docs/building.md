@@ -1,5 +1,7 @@
 # Building the base
 
+**NCAA Switch update, December 24, 2026.** The NCAA port uses the configured Switch PGO tree. From the project root, run `python -B tools/switch_perf15.py --check` and `python -B tools/test_ncaa_perf15.py` before `python -B tools/build_ncaa15_verified.py`. The helper needs the original `out/perf12/renut.toml` and the baseline ELF in `out/pool-gpu-diag-c735da86/`. It writes `out/perf15/`. The generic base instructions follow. See [Build 15 verification and playtest](NCAA-build15.md).
+
 As checked in, the base builds Beautiful Katamari, so the file names and counts below are Katamari's; a new port's
 differ where they name the game (its own manifest, shader finder, tomls). You need your own copy of the game: the code generator and the shader tools read it. Nothing made from it is committed
 (`.gitignore`): `app/assets`, `app/generated`, `out/`, `app/out/`.

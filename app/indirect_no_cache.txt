@@ -1,1 +1,56 @@
-# nxcaa2014: empty. The base ships Beautiful Katamari's list here; this game needs its own.
+# renut-ultimate (game-code idea 72, tools/indirect_no_cache.py): the polymorphic indirect call sites of a PC
+# census (indirect_census.txt; at least 100000 calls, the busiest target under 0.5 of them): tools/indirect_calls.py writes them
+# without the one-entry site cache. <function> <site>  # calls, busiest target's share
+824691B0 0  # 18945902 calls, 1.6 %
+82DD12D0 2  # 12534574 calls, 5.6 %
+8246E558 5  # 9441276 calls, 10.9 %
+82469748 0  # 4395269 calls, 21.8 %
+82BE69A0 0  # 3400504 calls, 37.6 %
+8246EBE0 0  # 2768818 calls, 13.8 %
+8246E558 2  # 2738110 calls, 14.0 %
+82464DC8 4  # 2042817 calls, 10.3 %
+83150F58 0  # 1731790 calls, 44.3 %
+82C1D5D0 1  # 1553794 calls, 18.5 %
+82BD1AD8 0  # 1473499 calls, 25.9 %
+82DC8A70 2  # 1344385 calls, 48.0 %
+82462CA8 5  # 1179589 calls, 25.8 %
+82456260 0  # 1071944 calls, 3.5 %
+830D7360 0  # 879326 calls, 4.7 %
+82488ED8 0  # 877387 calls, 9.9 %
+82463140 3  # 823427 calls, 6.8 %
+82DDCE08 0  # 750924 calls, 41.1 %
+82456260 6  # 637280 calls, 12.0 %
+82BD1AD8 1  # 635262 calls, 16.1 %
+82456260 4  # 548330 calls, 10.4 %
+83150EB8 0  # 517726 calls, 45.5 %
+82A2B798 0  # 445571 calls, 9.3 %
+83909208 1  # 385446 calls, 9.2 %
+824C8430 0  # 370236 calls, 1.9 %
+82485648 0  # 357282 calls, 39.1 %
+82A238B0 1  # 333768 calls, 3.4 %
+82A36ED0 0  # 322492 calls, 35.0 %
+8249F178 0  # 313930 calls, 1.4 %
+82A36D80 0  # 313847 calls, 34.9 %
+82A83640 0  # 309599 calls, 2.3 %
+834CB198 0  # 278017 calls, 19.2 %
+83B0A1B8 0  # 260966 calls, 39.1 %
+83B7A210 0  # 260400 calls, 40.4 %
+82456260 5  # 229897 calls, 9.1 %
+830D6388 0  # 227115 calls, 14.3 %
+82483000 1000  # 213905 calls, 34.3 %
+82A7E640 0  # 212257 calls, 3.3 %
+824BA7C0 1000  # 200817 calls, 26.6 %
+82BBF720 0  # 164065 calls, 31.9 %
+82DC5D88 2  # 159952 calls, 19.8 %
+82DC5D88 1  # 159952 calls, 19.8 %
+8354D9D0 0  # 149533 calls, 1.8 %
+8247C188 1  # 143518 calls, 32.0 %
+83634190 0  # 142785 calls, 1.8 %
+82B68040 0  # 133287 calls, 15.2 %
+82B67F90 0  # 133287 calls, 15.2 %
+82E20340 0  # 125670 calls, 40.0 %
+8352C050 3  # 125307 calls, 42.9 %
+83579598 0  # 117713 calls, 0.1 %
+83C2F918 2  # 117665 calls, 40.0 %
+83550A20 0  # 115480 calls, 34.5 %
+83658CF8 0  # 114125 calls, 0.0 %

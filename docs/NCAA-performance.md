@@ -1,6 +1,6 @@
-# NCAA Football 14 on Switch — performance through Build 12
+# NCAA Football 14 on Switch — performance through Build 15
 
-**December 23, 2026.** Build 12 started with Test C. The player opened the menu during the test and a frame limiter became active. Build 10 is the strongest measured average in this series. Build 8 is the reference for how play should feel. The immediate goal is full game speed and 50+ FPS together in a full stadium game. The longer-term target is 60 FPS.
+**December 24, 2026.** Build 15 trailed Build 14 on hardware. Build 14 leads on uncapped simulation speed. Build 10 leads on average FPS. Build 8 remains the reference for gameplay feel. The target is full simulation speed and 50+ FPS together in a stadium game, then 60 FPS.
 
 ## How playable speed came back
 
@@ -29,6 +29,10 @@ Test C, 1280×720, full stadium and crowd. Each row covers a contiguous in-game 
 | 9 | 010 / 7–123 | 37.29 | 91.01% | 27.30 | 32.36 | 18.47 | 18.85 | 0/117 |
 | **10** | **011 / 9–69** | **39.22** | **91.70%** | **27.51** | **32.55** | **17.52** | **18.53** | **1/61** |
 | 11 | 012 / 20–134 | 37.28 | 89.94% | 26.98 | 33.16 | 18.71 | 18.45 | 0/115 |
+| 12 uncapped | 013 / 11–46 | 37.82 | 92.85% | 27.85 | 29.54 | 17.58 | 20.29 | 0/36 |
+| 13 | 014 / 12–108 | 37.91 | 91.60% | 27.48 | 31.61 | 17.12 | 19.14 | 0/97 |
+| 14 | 001 / 7–109 | 38.56 | 93.02% | 27.91 | 31.34 | 16.97 | 19.85 | 1/103 |
+| 15 | 002 / 7–89 | 36.92 | 89.71% | 26.91 | 33.96 | 18.09 | 18.70 | 0/83 |
 
 Speed is total simulation seconds divided by elapsed seconds. FPS is the mean reported frame rate over roughly ten-second windows. Both targets counts windows reaching at least 99% speed and 50 FPS together. The sole qualifying Build 10 window averaged only 424 draws/frame. No run above logged extra ticks. A dash means the figure was omitted.
 
@@ -63,7 +67,26 @@ The faster simulation under the cap coincided with lower draw counts and differe
 
 Simulation site 30 (`82B65DC0`) consumed 24.02 ms/process inclusive over the full interval. Before the menu, render sites 109 and 110 took 24.65 and 1.51 ms/swap. With the limiter they took 20.90 and 12.40 ms/swap. Trace children and waits before attributing those totals to arithmetic or GPU work.
 
-## Next engineering work
+## Builds 13 and 14 on hardware
+
+Build 13 moved uniform comparisons to the command worker and restored immediate submission cadence. It reused 96.8% of gather layouts. Build 14 combined byte swapping, exceptional value handling and comparisons, reused the preceding parent matrix in animation chains and simplified queue selection. Worker time fell from 6.02 to 5.52 ms/frame. The share of GPU frames above 25 ms changed from 20.1% to 19.9%. The Build 14 replay trigger never fired.
+
+At 1,100–1,400 draws/frame, Build 13 had 58 windows at 37.35 FPS and 92.36% speed. Build 14 had 39 at 37.78 FPS and 91.25%. Scene differences limit what can be attributed to individual changes.
+
+| Build | Archive under `E:\NXCAA2014LOGS` | File |
+|---|---|---|
+| 12 | `LOGS 12232026-202603` | `renut_013.log` |
+| 13 | `LOGS 12232026-223315` | `renut_014.log` |
+| 14 | `LOGS 12242026-093511` | `renut_001.log` |
+| 15 | `LOGS 12242026-160321` | `renut_002.log` |
+
+## Build 15 evaluation
+
+Build 15 lost 1.64 FPS and 3.31 percentage points of game speed versus Build 14. At 1,100-1,400 draws/frame the deficits were 1.21 FPS and 0.91 points. Overall GPU time fell while simulation, render and worker times rose. The comparison cannot isolate individual changes.
+
+For Build 16, use Build 14 polling and submission as the baseline. Prioritize the four passes through `8352B890` under simulation site 16, then the render loop at `82449228` and expensive final GPU lists. See [Build 15 measurements and implementation checks](NCAA-build15.md#recommended-build-16-work).
+
+## Longer-term engineering work
 
 Preserve the CPU predictor, [pool crash fix](../app/src/cpu/ncaa_pool.h), simulation pacing, Test C, on-field image quality, crowd and 720p. Treat these as candidates. Choose implementations from measured costs before committing to a rewrite.
 
@@ -86,4 +109,4 @@ python -B tools/ncaa_perf11_report.py "$archive\renut_012.log" 20 134
 python -B tools/ncaa_perf8_compare.py "$archive\renut_011.log" "$archive\renut_012.log" --baseline-range 9 69 --candidate-range 20 134
 ```
 
-For future builds, list all windows with the pacing script first. Record the inclusive range, scene mix, clocks and tester feedback. Compare the whole interval and similar draw loads against Build 10. Check slow live downs, extra ticks, restoration failures, faults and rendering artifacts. Retain a change only if it protects gameplay speed and improves the measured bottleneck.
+For future builds, list all windows with the pacing script first. Record the inclusive range, scene mix, clocks and tester feedback. Compare the whole interval and similar draw loads against Builds 14 and 10. Check slow live downs, extra ticks, restoration failures, faults and rendering artifacts. Retain a change only if it protects gameplay speed and improves the measured bottleneck.

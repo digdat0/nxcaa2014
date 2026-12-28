@@ -19,3 +19,39 @@
 82DE5CC8 draw record copy, hand native
 82FF6A00 C runtime memcpy, library hand native n_82C111C0
 8246AC80 Direct3D state flush, library hand native n_821FBC70
+# 2026-12-25: Phase 3 XDK 2.0.21250 library hand natives (natives_found.csv sure=yes)
+82FF57B0 C runtime memset, library hand native n_82C116F0
+82FF5EE0 C runtime memmove, library hand native n_82FF5EE0
+82FF6E88 C runtime byte/word memcpy, library hand native n_82FF6E88
+839D8D60 C runtime memcmp, library hand native n_839D8D60
+82FF86A0 C runtime strncmp, library hand native n_S827E7C80
+82FF87B0 C runtime strchr, library hand native n_S827E7C40
+83C51E80 C runtime _stricmp, library hand native n_S827ED660
+82FF9FE0 C runtime control word translation, library hand native n_S827EB198
+83004580 C runtime status word to code, library hand native n_S827F4F00
+8308AF70 Direct3D ChunkCopyAligned, library hand native n_S824C9000
+8308B760 Direct3D ChunkCopyAlignedZ, library hand native n_S824C97F0
+8308BAF0 Direct3D ChunkCopyAnySrcZ, library hand native n_S824C9B80
+82FF6370 C runtime memchr, library hand native n_82FF6370
+8300C530 C runtime strrchr, library hand native n_8300C530
+82FFDA58 C runtime wcsncmp, library hand native n_82FFDA58
+83003E90 C runtime round-to-nearest-even, library hand native n_83003E90
+82499768 Direct3D SetVertexShaderConstantF, library hand native n_821FE108
+82499840 Direct3D SetPixelShaderConstantF, library hand native n_821FE230
+# 2026-12-26: Phase 6 Switch Round 1 profiled Sim & Swap hand-written natives
+831C4FA8 Sim component bitset lookup, hand native
+83959A48 Sim dispatch helper, hand native
+82AF69B0 Skeletal animation root, hand native
+83166148 Sim channel evaluator, hand native
+82551088 Sim pointer-array gather, hand native
+83BA0598 Sim float solver loop, hand native
+830E18E8 Sim transform blend evaluator, hand native
+8353F358 Sim entity step, hand native
+8246A470 Swap shader/technique bind, hand native
+82472880 Swap skeletal matrix upload, hand native
+82469748 Swap dirty object flush, hand native
+82466300 Swap per-draw batch setup, hand native
+82AFB768 Sim animation packet serializer, hand native
+831C56B8 Sim component bitset allocator, hand native
+82469370 Swap core draw submit loop, hand native
+82DE98E8 Swap per-object draw record loop, hand native

@@ -391,6 +391,12 @@ int RexSwitchCurrentThreadPriority(void) {
   return int(priority);
 }
 
+uint64_t RexSwitchCurrentThreadTicks(void) {
+  u64 ticks = 0;
+  if (R_FAILED(svcGetInfo(&ticks, InfoType_ThreadTickCount, CUR_THREAD_HANDLE, u64(-1)))) return 0;
+  return ticks;
+}
+
 bool RexSwitchSetThreadPriorityOf(unsigned handle, int priority) {
   return handle != 0 && R_SUCCEEDED(svcSetThreadPriority(Handle(handle), u32(priority)));
 }

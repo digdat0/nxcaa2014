@@ -160,6 +160,7 @@ unsigned RexSwitchCurrentThreadCoreMask(void);
  * thread's priority set by its handle (whether the kernel accepted it). */
 unsigned RexSwitchCurrentThreadHandle(void);
 int RexSwitchCurrentThreadPriority(void);
+uint64_t RexSwitchCurrentThreadTicks(void);
 bool RexSwitchSetThreadPriorityOf(unsigned handle, int priority);
 /* gears-nx (2026-11-20): the current thread's cores, any of the process's (core 3 too, unlike
  * RexSwitchSetCurrentThreadMask); its priority is left alone. Whether the kernel accepted it. */

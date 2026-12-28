@@ -2,6 +2,7 @@
 #include "renut_engine/gpu/banjo_renut_record.h"
 
 #include "renut_engine/gpu/ncaa_constant_packet.h"
+#include "renut_engine/gpu/ncaa_stage13.h"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -159,9 +160,10 @@ enum Op : uint16_t {
   kD3BindComputeImage,  // ssasr-nx (2026-12-01, the compute scan-out): plume::Deko3DBindComputeImage
   kD3BlitScaled,  // pgr4-nx (2026-12-11): plume::Deko3DBlitScaled (the upscale's 2D-engine blit, filter 4)
   kD3ResolveLayer,  // pgr4-nx (2026-12-11): plume::Deko3DResolveLayer (a multisampled resolve into a cube face)
-  kNcaaConstants, kIndexedPacket,
+  kNcaaConstants, kIndexedPacket, kStageConstants,
   kOpCount
 };
+static_assert(kStageConstants == ncaa13::opcode);
 static_assert(kNcaaConstants == ncaa_constants::opcode);
 
 struct Header {
@@ -241,7 +243,7 @@ bool PeekLeadFarOn() {
   return on;
 }
 std::atomic<uint64_t> g_op_counts[kOpCount] = {};
-constexpr const char *kOpNames[kOpCount] = {
+constexpr const char *kOpNames[] = {
     "Begin", "End", "Barriers", "Dispatch", "Draw", "DrawIndexed", "SetPipeline", "SetComputeLayout", "SetComputePush",
     "SetComputeSet", "SetGraphicsLayout", "SetGraphicsPush", "SetGraphicsSet", "SetGraphicsSetDynamic",
     "SetRootDescriptor", "SetIndexBuffer", "SetVertexBuffers", "SetViewports", "SetScissors", "SetFramebuffer",
@@ -251,7 +253,7 @@ constexpr const char *kOpNames[kOpCount] = {
     "D3SharedLines", "D3BindFragTextures", "D3BindMemExport", "D3BindFetchData", "D3FlushL2", "D3DiscardNextDraw",
     "D3SampleMask", "D3NextPrimitive", "D3BufferWait", "D3ReportCounter", "D3ImageTrack", "D3VerifyShared",
     "StageCall", "D3PushUniformRaw", "D3InvalidateZcull", "D3BindComputeImage", "D3BlitScaled",
-    "D3ResolveLayer", "NcaaConstants", "IndexedPacket"};
+    "D3ResolveLayer", "NcaaConstants", "IndexedPacket", "StageConstants"};
 static_assert(sizeof(kOpNames) / sizeof(kOpNames[0]) == kOpCount);
 std::string OpCensusReport() {
   if (!OpCensusOn())
@@ -540,6 +542,7 @@ void Play(plume::RenderCommandList *cmd, const uint8_t *p, const uint8_t *end) {
   const bool peek_lead_far = peek_lead && PeekLeadFarOn() && g_ab_off.load(std::memory_order_relaxed) != 603;
 #if defined(PLUME_DEKO3D)
   // pgr4-nx (2026-12-10, A/B 602): this run's bindTextures (the stage's thread is the only one that plays them).
+  static ncaa13::Stage stage; // sole FIFO consumer
   plume::Deko3DSetMarkPrefetch(MarkPrefetchOn() && g_ab_off.load(std::memory_order_relaxed) != 602);
 #endif
   const uint8_t *q = p;  // the peek cursor: the next command not peeked yet
@@ -796,7 +799,15 @@ void Play(plume::RenderCommandList *cmd, const uint8_t *p, const uint8_t *end) {
       break;
     }
     case kD3ImageTrack: plume::Deko3DApplyImageTrack(At<plume::Deko3DImageTrack>(p)); break;
+    case kStageConstants: {
+      stage.play(const_cast<uint8_t *>(p), [cmd](uint64_t address, uint32_t size, uint32_t offset,
+                                               const uint8_t *data, uint32_t bytes) {
+        plume::Deko3DPushUniform(cmd, address, size, offset, data, bytes);
+      }, SwapWordsInPlace);
+      break;
+    }
     case kNcaaConstants:
+      for (auto &buffer : stage.buffers) buffer.valid = 0;
       ncaa_constants::play(const_cast<uint8_t *>(p), [cmd](uint64_t address, uint32_t size, uint32_t offset,
                                      const uint8_t *data, uint32_t bytes) {
         plume::Deko3DPushUniform(cmd, address, size, offset, data, bytes);
@@ -833,6 +844,10 @@ void Play(plume::RenderCommandList *cmd, const uint8_t *p, const uint8_t *end) {
     }
     p = next;
   }
+#if defined(PLUME_DEKO3D)
+  ncaa13::skipped.fetch_add(std::exchange(stage.omitted,0),std::memory_order_relaxed);
+  ncaa13::saved.fetch_add(std::exchange(stage.trimmed,0),std::memory_order_relaxed);
+#endif
 }
 
 // The proxy. Render thread only.

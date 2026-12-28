@@ -1,6 +1,8 @@
+**Start with the [independent review handoff after Build 15](HANDOFF-BUILD14-REVIEW.md).** The material below is historical.
+
 # NCAA Football 14 on Switch: technical handoff (2026-12-09)
 
-This handoff is historical. See the [December 23 performance update](NCAA-performance.md) for the current test build, simulation pacing and comparison procedure.
+This handoff is historical. [Build 15](NCAA-build15.md) was tested on Switch at 36.92 FPS and 89.71% speed. Use Build 14 as the baseline for [next steps](NCAA-build15.md#recommended-build-16-work).
 
 State of the port, how it is built, what has been measured and what has been done about speed. Longer history:
 `NCAA 2014-notes.md` (reasons and evidence) and `NCAA 2014-progress.md` (one line a step).

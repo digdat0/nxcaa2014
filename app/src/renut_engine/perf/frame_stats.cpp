@@ -17,10 +17,10 @@
 
 #include <fmt/format.h>  // blur-nx (2026-11-13): WaitReport
 #include <rex/platform.h>
-#if defined(__SWITCH__)
 #include "../../cpu/ncaa_pool.h"
-#include "../../cpu/ncaa_stands.h"
 #include "../../cpu/ncaa_pacing.h"
+#if defined(__SWITCH__)
+#include "../../cpu/ncaa_stands.h"
 #include "../gpu/ncaa_submission.h"
 #endif
 
@@ -410,8 +410,8 @@ std::string PacingReport() {
       auto &site=ncaa_pacing::sites[i];
       out += fmt::format(" {}:{:08x}:{}:{:.3f}",i,site.target.load(order),take(site.calls),take(site.ticks)/19200.);
     }
-    out += fmt::format("\n[ncaa12] kicks after replay {}, immediate {}",
-                       take(ncaa_submission::replayKicks), take(ncaa_submission::immediateKicks));
+    out += fmt::format("\n[ncaa13] immediate kicks {}",
+                       take(ncaa_submission::immediateKicks));
     for (unsigned i=0;i<128;i++) {
       auto &site=ncaa_pacing::phases[i];
       const auto ticks=take(site.ticks), calls=take(site.calls);
@@ -439,6 +439,31 @@ std::string PacingReport() {
                        uint32_t(worst));
   }
 #endif
+  {
+    using namespace ncaa_pacing;
+    auto take = [](ncaa_pacing::Counter &v) { return v.exchange(0, ncaa_pacing::order); };
+    constexpr double kMs = ncaa_pool::ticks_per_ms;
+    const uint64_t kMinTicks = uint64_t(kMs * 0.1);
+    out += "\n[ncaa16] split 1/16 (n:wall_ms:cpu_ms) sim render cs";
+    for (auto &sp : diag16::splits)
+      out += fmt::format(" {}:{:.3f}:{:.3f}", take(sp.n), take(sp.wall)/kMs, take(sp.cpu)/kMs);
+    out += "\n[ncaa16] 8352B890 1/16 (n:enq:ser:join:free ms) m1 m2 m4 m8";
+    for (auto &p : diag16::phase4)
+      out += fmt::format(" {}:{:.3f}:{:.3f}:{:.3f}:{:.3f}", take(p.n), take(p.enq)/kMs,
+                         take(p.serial)/kMs, take(p.join)/kMs, take(p.cleanup)/kMs);
+    static constexpr const char *kTopNames[4] = {"render_82464DC8", "sim_834F7688", "job_82A238B0", "bucket_82465E30"};
+    for (unsigned tid = 0; tid < 4; ++tid) {
+      out += fmt::format("\n[ncaa16] top 1/64 {} key:n:ms", kTopNames[tid]);
+      auto &tab = diag16::tables[tid];
+      for (unsigned i = 0; i < diag16::TopTable::kSlots; ++i) {
+        const uint32_t k = tab.slots[i].key.exchange(0, order);
+        const uint64_t n = take(tab.slots[i].calls);
+        const uint64_t t = take(tab.slots[i].ticks);
+        if (k && n && t >= kMinTicks)
+          out += fmt::format(" {:08x}:{}:{:.3f}", k, n, t/kMs);
+      }
+    }
+  }
   out += fmt::format("\n[ncaa] GPU by busy ms <=16.67/<=25/>25 (n,mean lists,busy,max list,last list,gap ms) excluded {}",
                      s.incomplete);
   s.incomplete = 0;

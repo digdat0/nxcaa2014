@@ -23,6 +23,7 @@
 #include <chrono>
 #include <atomic>
 #include "renut_engine/gpu/ncaa_constant_packet.h"
+#include "renut_engine/gpu/ncaa_stage13.h"
 #include "renut_engine/gpu/ncaa_perf9.h"
 #include <bit>
 #include <cfenv>  // ssasr-nx (2026-12-01): PushPreshaderLocked's rounding mode
@@ -6143,6 +6144,23 @@ bool LiteralGroupsKeptOn_slow_() {
   }
   uint64_t pushed_bytes = 0;
 #if defined(NCAA_PERF5) && defined(PLUME_DEKO3D)
+  if (packed && push && !verify) {
+    namespace rec = banjo::renut_gpu::record;
+    const auto &plan = ncaa13::plans.get(push);
+    const unsigned bytes = 64 * plan.count;
+    const unsigned flags = unsigned(banjo::renut_gpu::ConstNanFlushOn()) |
+                           (unsigned(ubo != g_pushed_buffers.address) << 1);
+    const ncaa13::Packet h{ubo, push, last.packet_valid, kFloatConstantsUboBytes, flags};
+    auto *out = rec::EmitInline(ncaa13::opcode, sizeof(h)+bytes);
+    std::memcpy(out,&h,sizeof(h));
+    out += sizeof(h);
+    for (unsigned j=0;j<plan.count;++j)
+      std::memcpy(out+64*j,constants.Register(4*plan.index[j]),64);
+    rec::EmitDone();
+    pushed_bytes = bytes;
+    last.packet_valid |= push;
+    ++g_ncaa_packets;
+  } else
   if (packed && push) {
     namespace rec = banjo::renut_gpu::record;
     const bool flush = banjo::renut_gpu::ConstNanFlushOn();
@@ -21353,14 +21371,16 @@ std::string FastDrawReport() {
                        "compare {} (renut_push_constants_skip_compare),",
                        compared, 100.0 * double(same) / double(compared), std::exchange(g_const_skipped, 0));
   }
-  out += fmt::format(" [ncaa12] dense constant packets, indexed packets {},", std::exchange(g_n11_indexed,0));
+  out += fmt::format(" [ncaa13] layout hits {}, worker groups omitted {}, edge bytes trimmed {}, indexed packets {},",
+                     std::exchange(ncaa13::plans.hits,0), ncaa13::skipped.exchange(0),
+                     ncaa13::saved.exchange(0), std::exchange(g_n11_indexed,0));
   out += fmt::format(" [ncaa9] shared pushes fused {}, bytes trimmed {}, unchanged runs {},",
                      std::exchange(g_n9_fused,0), std::exchange(g_n9_trim,0), std::exchange(g_n9_lines,0));
   out += fmt::format(" [ncaa8] replay groups skipped {}, literal runs skipped {}, extra covers {}, single holders {},",
                      std::exchange(g_n8_replay,0), std::exchange(g_n8_literals,0),
                      std::exchange(g_n8_extra_covers,0), std::exchange(g_n8_single,0));
   if (g_ncaa_packets)
-    out += fmt::format(" [ncaa6] {} packets, {} of {} candidate groups identical and omitted,",
+    out += fmt::format(" [ncaa6] {} packets, {} of {} fallback candidate groups identical and omitted,",
                        std::exchange(g_ncaa_packets, 0), std::exchange(g_ncaa_omitted, 0),
                        std::exchange(g_ncaa_candidates, 0));
   if (g_const_group_draws)  // pgr4-nx (2026-12-07, A/B 486)

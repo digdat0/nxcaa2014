@@ -26,6 +26,7 @@
 #include <vector>
 #include "renut_engine/gpu/ncaa_perf9.h"
 #include "renut_engine/gpu/ncaa_submission.h"
+#include "renut_engine/gpu/banjo_renut_checks.h"
 
 #include <fmt/format.h>
 #include <chrono>
@@ -56,6 +57,7 @@ extern "C" char *fake_heap_end;  // libnx: the end of the malloc heap
 #include "renut_engine/gpu/render/surfaces.h"  // blur-nx (2026-11-10, port 76; its key 215): StackHeaderSet
 
 #include <rex/cvar.h>
+REXCVAR_DECLARE(int32_t, ncaa_midframe_kick_draws);
 
 // banjo-nx (2026-10-26): recording from the setters' marks (d3d_native.h).
 // blur-nx (2026-11-13, NewOp's scan: the nx race profile had NoteSetWords at about a third of NewOp, ~1.2 ms a frame on
@@ -592,7 +594,7 @@ uint64_t g_sort_verified = 0, g_sort_verify_differ = 0;  // banjo_renut_shadow_s
 struct HostCommandBuffer {
   // Capture only child references under the recording lock. Keep their original order.
   std::vector<u32> children;
-  u32 draw_count = 0;
+  u32 recordedDraws = 0;
   std::vector<Op> ops;
   std::vector<u8, DefaultInitAllocator<u8>> arena;
   uint64_t id = 0;  // banjo-nx (2026-10-26): a number per recording (the objects are pooled), for the census
@@ -626,7 +628,7 @@ struct HostCommandBuffer {
   std::vector<std::pair<u32, StackHeaderSet>> stack_headers;
   void ClearSortPlan() {  // (called where a buffer starts a new recording: the stack headers go with the old ops too)
     children.clear();
-    draw_count = 0;
+    recordedDraws = 0;
     sort_runs.clear();
     sort_entries.clear();
     sort_pairs.clear();
@@ -2498,13 +2500,13 @@ Op *NewOp(u32 device_va, OpKind kind, HostCommandBuffer **out_buffer) {
   const bool hb_census = ::renut::gpu::host_batch::CensusOn();
   const size_t ops_capacity = hb_census ? buffer.ops.capacity() : 0;
   Op &op = buffer.ops.emplace_back();
+  buffer.recordedDraws += kind == OpKind::Draw;
   if (hb_census) {
     ::renut::gpu::host_batch::Add(::renut::gpu::host_batch::kOps);
     if (buffer.ops.capacity() != ops_capacity)
       ::renut::gpu::host_batch::Add(::renut::gpu::host_batch::kOpGrowths);
   }
   op.kind = kind;
-  buffer.draw_count += kind == OpKind::Draw;
   op.vs_set = set.vs;
   op.ps_set = set.ps;
   // The first op of a buffer follows ops of other buffers: nothing known.
@@ -4882,16 +4884,7 @@ void QueueRunCommandBuffer(u32 device_va, u32 command_buffer_va) {
   if (TilesOnce(device_va, device, command_buffer_va, run))
     return;
   const u32 mask = Predication(run->running.data());
-  // Count each captured recording once. Repeated children and predication
-  // make this an estimate for scheduling only. Never split a tile pair.
-  u32 draws = 0;
-#if defined(NCAA_PERF5) && defined(__SWITCH__)
-  if (!(device[native::off::Flags] & 0x20))
-    for (const auto &[va, recording] : run->buffers)
-      if (recording) draws += recording->draw_count;
-#endif
   QueueReplay(std::move(run), command_buffer_va, mask);
-  if (draws) ncaa_submission::replay(device_va, draws);
 }
 
 void ReleaseCommandBuffer(u32 command_buffer_va) {

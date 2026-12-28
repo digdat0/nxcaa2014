@@ -1312,6 +1312,10 @@ template <class C, class S>
 
 // ncaa (2026-12-20): the skeletal animation math and the draw record of the draw-submitting thread.
 #include "cpu/hot/ncaa_hand_anim.h"
+// ncaa (2026-12-25): exact-instruction XDK 2.0.21250 library natives (memmove, byte/word memcpy, memcmp).
+#include "cpu/hot/ncaa_sdk_natives.h"
+// ncaa (2026-12-27): perf19 genuine leaf & compute hand-written natives (0 indirect calls, SSASR_MEMBER_REFS_HAND=1).
+#include "cpu/hot/ncaa_hand_perf19.h"
 
 }  // namespace banjo::hand
 
