@@ -37,7 +37,9 @@ for path in paths:
                 start=t.index('DEFINE_REX_FUNC(sub_'+a+')')
                 anchor='REX_FUNC_PROLOGUE();'
             if a=='82B65DC0':
-                anchor='BANJO_HOT_STORE_D_U32(r11.u32, 32, l_r8.u32);' if hot else 'REX_STORE_D_U32_C(r11.u32, 32, ctx.r8.u32);'
+                m_anc = re.search(r'(?:BANJO_HOT_STORE_D_U32|REX_STORE_D_U32_C)\([^,]*r11[^,]*,\s*32,\s*(?:ctx\.|l_|ll_|x_)?r8\w*\.u32\);', t[start:])
+                if not m_anc: raise ValueError('82B65DC0 store anchor not found')
+                anchor = m_anc.group(0)
                 if hot: code='if constexpr (std::is_same_v<S, ::banjo::hot::Fast>) '+code
             i=t.index('\n',t.index(anchor,start))+1
             assert i<t.index('\n}',start)

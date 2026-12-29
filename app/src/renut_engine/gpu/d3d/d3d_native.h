@@ -641,7 +641,7 @@ static_assert(off::ScissorRect == d3d::kDeviceOffsetScissorRect);  // port 1099
 static_assert(off::TilingSurfaces + 5 * 4 == off::TileCount && off::TileCount + 4 == off::TileRects &&
               off::TileRects + 15 * 16 == off::TileOrigins && off::TileOrigins + 15 * 8 == off::OnePassTileIndex &&
               off::OnePassTileIndex + 15 * 4 == off::OnePassPitch && off::OnePassPitch + 4 == off::OnePassSurfacePitch &&
-              off::OnePassSurfacePitch + 4 == off::TilingExtent && off::TilingExtent + 8 == off::TilingFlags &&
+              off::OnePassSurfacePitch + 4 == off::TilingExtent && off::TilingExtent + 16 == off::TilingFlags &&  // ncaa: XDK 21250 adds 8 bytes between TilingExtent (0x34F4) and TilingFlags (0x3504)
               off::TilingFlags + 4 == off::TilingClearColor && off::TilingClearColor + 16 == off::TilingClearZ &&
               off::TilingClearZ + 4 == off::TilingClearStencil,
               "the tiling block is one run of fields: one of them moved without the others");

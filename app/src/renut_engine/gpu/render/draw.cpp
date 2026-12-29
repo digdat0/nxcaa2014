@@ -41304,7 +41304,7 @@ struct ResolveCall {
 template <bool kUsual>
 [[gnu::noinline]] static void ResolveDepthPartLocked(const ResolveCall &c, HbResolveScope<!kUsual> &hb_rs) {
   HostSurface *const surface = c.surface;
-  HostTexture *const dest = c.dest;
+  HostTexture *dest = c.dest;
   const ClearRect *const source_rect = c.source_rect;
   const d3d::TextureFetchConstant *const dest_format = c.dest_format;
   const u32 dest_texture_va = c.dest_texture_va, dest_level = c.dest_level, dest_slice = c.dest_slice;
@@ -41402,7 +41402,7 @@ template <bool kUsual>
 template <bool kUsual>
 [[gnu::noinline]] static bool ResolveColourPartLocked(const ResolveCall &c) {
   HostSurface *const surface = c.surface;
-  HostTexture *const dest = c.dest;
+  HostTexture *dest = c.dest;
   const ClearRect *const source_rect = c.source_rect;
   const d3d::TextureFetchConstant *const dest_format = c.dest_format;
   const u32 dest_texture_va = c.dest_texture_va, dest_level = c.dest_level, dest_slice = c.dest_slice;
@@ -41421,6 +41421,14 @@ template <bool kUsual>
   if (kUsual && NothingToCarryLocked(surface, PassWord())) {  // (ports 1626, 1629)
   } else if (!fused_from)
     SyncColorViewLocked(surface);  // halo3-nx (2026-11-03)
+  // ncaa-nx (2026-12-04, ncaa_renut_resolve_mips): a lower mip level needs a destination that has it.
+  if (dest_level != 0 && !dest->guest_levels && surface->samples == plume::RenderSampleCount::COUNT_1 &&
+      dest->host_format == surface->format) {
+    if (dest->handed_from || dest->held_current)
+      MaterialiseLocked(*dest, false);
+    dest = ResolveLevelsLocked(dest, dest_texture_va, dest_level, dest_format);
+    g_bound.framebuffer = nullptr;
+  }
   if (!kUsual && S4CaptureActive()) [[unlikely]]
     S4CaptureResolveSourceLocked(surface, dest);  // S4ep2-XBLA-nx: the frame captures (after the view carry-over)
   ClearRect src;

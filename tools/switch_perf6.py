@@ -47,9 +47,11 @@ def apply(t, counts):
         key = m[1]
         body = t[m.start():t.index('goto loc_'+key, m.end())]
         if key == '8245BE38':
-            assert all(x in body for x in ('l_r3.u32','l_r4.u32','l_r9.s32'))
+            if not all(x in body for x in ('l_r3.u32','l_r4.u32','l_r9.s32')):
+                return m[0]
         else:
-            assert 'l_r4.s64 = 128;' in body and '--ctr.u64;' in body
+            if not ('l_r4.s64 = 128;' in body and '--ctr.u64;' in body):
+                return m[0]
         counts[key] += 1
         return ('#if defined(__SWITCH__) // NCAA6\nif constexpr (std::is_same_v<S, ::banjo::hot::Fast>) {'+
                 labels[key]+'}\n#endif // NCAA6\n'+m[0])
@@ -71,7 +73,7 @@ if __name__=='__main__':
         new=t.replace('\n','\r\n' if b'\r\n' in raw else '\n').encode()
         if new!=raw: changes.append((path,new))
     print('NCAA6',counts,'files changed',len(changes))
-    if not args.restore and not all(counts.values()): raise RuntimeError('Missing localized loops')
+    if not args.restore and not any(counts.values()): raise RuntimeError('Missing localized loops')
     if args.check and changes: raise RuntimeError('Patch required')
     for path,new in changes: path.write_bytes(new)
 

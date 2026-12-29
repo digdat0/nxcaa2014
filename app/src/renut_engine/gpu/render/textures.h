@@ -64,9 +64,6 @@ struct HostTexture {
   std::unique_ptr<plume::RenderTextureView> view;
   uint32_t mip_levels = 1;
   uint32_t extra_levels = 0;  // (with mips_rect, below)
-  // ncaa-nx (2026-12-04, ncaa_renut_resolve_mips): a resolve destination made with the guest's mip chain (mip_levels of
-  // them), because the game resolves its lower levels too (ResolveLevelsLocked).
-  bool guest_levels = false;
   // A stacked 2D texture: a host 2D array (every layer in every mip), though
   // the shaders fetch it with 3D fetches (dimension k3D).
   bool stacked = false;
@@ -231,6 +228,8 @@ struct HostTexture {
   // (the sampled hash each frame, the whole one every 16th), and its sampled hash when it became steady.
   uint32_t steady_checks = 0;
   bool linear_steady = false;
+  // ncaa-nx (2026-12-04, ncaa_renut_resolve_mips): a resolve destination made with the guest's mip chain.
+  bool guest_levels = false;
   uint64_t steady_sample_hash = 0;
   // pgr4-nx (2026-12-08, A/B 513): its place in the content checks' order of frame 'check_order_frame'
   // (render/textures.cpp CheckAheadStep).

@@ -1904,7 +1904,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     # katamari-nx (2026-11-02, the user: only these settings in the toml, the rest hardcoded; sa2-nx's design): the fixed
     # settings compiled in (src/renut_app.h BuiltInConfig), and the player's katamari.toml, written next to the NRO when
     # it is missing (DefaultConfigFile). KATAMARI_BUILTIN_CONFIG=OFF: test builds that read a full renut.toml.
-    option(KATAMARI_BUILTIN_CONFIG "Switch: the fixed settings compiled in, the player's options in katamari.toml" ON)
+    option(KATAMARI_BUILTIN_CONFIG "Switch: the fixed settings compiled in (off until this port's own tomls)" OFF)
     if(KATAMARI_BUILTIN_CONFIG)
         # ssasr-nx (2026-11-28; port 394): both files parsed here as the runtime will (strict TOML: Python's tomllib). The
         # runtime loads the fixed settings before its log is up, so a file it refuses (a key set twice, say) is refused
@@ -1944,21 +1944,15 @@ if(REXGLUE_PLATFORM_SWITCH)
                      "${CMAKE_CURRENT_SOURCE_DIR}/katamari_switch_defaults.toml"
                      "${CMAKE_CURRENT_SOURCE_DIR}/katamari_switch.toml")
     endif()
-    set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../tools/switch/icon/katamari_icon.jpg")
+    set(RENUT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/../tools/switch/icon/nxcaa2014_icon.jpg")  # own drawing, no game art
     set(RENUT_ICON_ARG)
     if(EXISTS "${RENUT_ICON}")
         set(RENUT_ICON_ARG ICON "${RENUT_ICON}")
     endif()
-    # katamari-nx (2026-11-02, the user's request): author ChanseyIsTheBest, the user's icon (the cover art).
-    # 2026-11-05: version 1.0.1, the game's memory and the NRO's code on 2 MB blocks, and the boot's cvars.
-    # 2026-11-24 (the user: "make nro 1.0.2"): version 1.0.2, the H.265 / Opus / LZ4-ZXC media, the installer's VFS
-    # index, the DLC read in place and the collection screen's tile fix.
-    # 2026-12-14 (the user): version 1.0.3, the same settings as 1.0.2 on the base's ports up to 765, trained anew.
-    # 2026-12-29 (the user): version 1.0.4, the base's ports up to 2080; no MSAA and CMAA2 by default, handheld and docked.
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_NAME}"  # port 193: set once, above
-        AUTHOR "ChanseyIsTheBest"
-        VERSION "1.0.4"
+        AUTHOR "digdat0"
+        VERSION "0.2.0"
         ${RENUT_ICON_ARG})
 endif()
 

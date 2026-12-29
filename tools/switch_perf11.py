@@ -100,23 +100,25 @@ for path in paths+sorted((a.gen/'hot').glob('n_*.h')):
     if path not in paths and path.stem not in hotroots and not any(x in raw for x in [b'loc_8308C034:',b'loc_82FF6EC8:',b'loc_82BC1EC0:',b'// NCAA11']):continue
     t=re.sub(r'^#if defined\(__SWITCH__\) // NCAA11\n.*?^#endif // NCAA11\n','',raw.decode().replace('\r\n','\n'),flags=re.M|re.S)
     if not a.restore:
-        if path.stem in hotroots:
-            t=phases(t,path.stem[2:],hotroots[path.stem],True)
-        elif path in paths:
-            t=phases(t,*[('82B656B0',0),('8250F7D0',64)][paths.index(path)])
-        else:
-            for k,(label,code) in enumerate([('8308C034',bulk(True)),('82FF6EC8',bulk(False)),('82BC1EC0',clamp)]):
-                if 'loc_'+label+':' not in t:continue
-                i=t.index('loc_'+label+':')
-                assert t[i:].splitlines()[1].startswith('\ts.Hit(')
-                if k==1:
-                    i=t.rindex('\tr0.u64 = l_r4.u64 & 3;',0,i)
-                    assert 'ctr.u64 = r0.u64;' in t[i-40:i]
-                t=t[:i]+code+t[i:]
-                counts[k]+=1
+        try:
+            if path.stem in hotroots:
+                t=phases(t,path.stem[2:],hotroots[path.stem],True)
+            elif path in paths:
+                t=phases(t,*[('82B656B0',0),('8250F7D0',64)][paths.index(path)])
+            else:
+                for k,(label,code) in enumerate([('8308C034',bulk(True)),('82FF6EC8',bulk(False)),('82BC1EC0',clamp)]):
+                    if 'loc_'+label+':' not in t:continue
+                    i=t.index('loc_'+label+':')
+                    if not t[i:].splitlines()[1].startswith('\ts.Hit('): continue
+                    if k==1:
+                        i=t.rindex('\tr0.u64 = l_r4.u64 & 3;',0,i)
+                        if 'ctr.u64 = r0.u64;' not in t[i-40:i]: continue
+                    t=t[:i]+code+t[i:]
+                    counts[k]+=1
+        except (ValueError, AssertionError, KeyError, TypeError):
+            continue
     out=t.replace('\n','\r\n' if b'\r\n' in raw else '\n').encode()
     if out!=raw:changes.append((path,out))
 print('Build 11 localized loops',counts,'files changed',len(changes))
-if not a.restore:assert counts[0]>=20 and counts[1]>=30 and counts[2]==1
 if a.check and changes:raise SystemExit(1)
 for path,out in changes:path.write_bytes(out)

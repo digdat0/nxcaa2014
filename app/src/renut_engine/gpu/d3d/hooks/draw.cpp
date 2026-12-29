@@ -73,6 +73,7 @@ REXCVAR_DEFINE_BOOL(ncaa_renut_composite_readback, true, "Banjo/Enhancements",
                     "ncaa-nx: the textures the game composes while loading (field, uniform and crowd art) are written back "
                     "to guest memory after their resolve, as the game's CPU compresses them. false: they stay on the GPU "
                     "(black field)");
+REX_IMPORT(__imp__sub_824879D8, GameBuildComposite, uint32_t(uint32_t, uint32_t));
 
 // ncaa-nx (2026-12-18): the game's own draw switches (a byte struct at [[0x83E9AD04]], names from sub_82ACD8B8; 0 = skip).
 REXCVAR_DEFINE_STRING(ncaa_draw_skip, "", "NCAA",
@@ -508,7 +509,6 @@ void D3DDevice_Resolve_hook(u32 device, u32 flags, u32 rect_va, u32 dest_texture
 
 // ncaa-nx (2026-12-03): sub_824879D8 draws a composite texture (field, uniform and crowd art), resolves it and leaves it
 // for the CPU to compress. Its resolves are written back to guest memory (WriteResolveToGuestLocked).
-REX_IMPORT(__imp__sub_824879D8, GameBuildComposite, u32(u32, u32));
 u32 GameBuildComposite_hook(u32 composite, u32 flag) {
   ++g_in_texture_composite;
   const u32 result = GameBuildComposite(composite, flag);

@@ -544,6 +544,15 @@ int KatamariSdkInit() {
 }  // namespace banjo::renut_gpu
 
 namespace banjo::hand {
+namespace census {
+bool On() {
+  static const bool on = REXCVAR_GET(ncaa_draw_census);
+  return on;
+}
+Probe g_probes[kProbes];
+std::atomic<uint64_t> g_view_calls{0}, g_view_same{0};
+ViewState g_view;
+}  // namespace census
 
 uint8_t g_state[kNatives] = {};
 

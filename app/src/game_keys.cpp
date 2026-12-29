@@ -16,12 +16,20 @@
 #include "profiler/profiler.h"
 #include "renut_engine/display_sync.h"
 #include "renut_engine/limiter_spin.h"  // port 698
+#include "renut_engine/wake_boost.h"  // port 2045
 
 // N&B's XAudio natives (its reverb and sample-rate converter at N&B's addresses).
 // Port 698 (Street12-NX v0.91.0): see renut_engine/limiter_spin.h.
 REXCVAR_DEFINE_BOOL(renut_limiter_spin_hint, false, "Nuts&Bolts/Performance",
                     "The frame limiter's last 50 us before a release spin on the CPU's yield hint, not 400 us of kernel yields "
                     "(65,000 syscalls a second at a 30 fps cap). false: as before. Read at start")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// Port 2045 (brazuca-nx, xsaja, 2026-12-28): renut_engine/wake_boost.h.
+REXCVAR_DEFINE_INT32(renut_wake_priority, 0, "Nuts&Bolts/Performance",
+                     "Switch: the priority of the thread that makes the frames while it waits (the frame limiter, the render thread, the display's next "
+                     "image); its own comes back when the wait ends. For a game that fills cores 0 to 2: it is back on a core at once, not behind "
+                     "the others' 10 ms turns. 57 (0x39) is ahead of the game's threads and behind the audio's. 0: not raised. Read at start")
+    .range(0, 0x3B)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(banjo_native_reverb, false, "Game/Not built", "N&B's native XAudio reverb (not in this port)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);

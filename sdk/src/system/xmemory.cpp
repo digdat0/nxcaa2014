@@ -764,6 +764,16 @@ static void* RexGmShadowFor(uint64_t window_address) {
 }
 #endif
 
+// True when `address` (4 bytes) of the guest window starting at `virtual_membase` is committed and readable on the host.
+// Never faults (used by the guard on the title's heap free, app/src/cpu/nxcaa_heap_free_guard.cpp).
+extern "C"
+#if defined(_WIN32)
+__declspec(dllexport)
+#endif
+bool RexGuestReadable(const uint8_t* virtual_membase, uint32_t address) {
+  return RexGmShadowFor(reinterpret_cast<uint64_t>(virtual_membase) + address) != nullptr;
+}
+
 namespace {
 /*
  * Guest-side report for an unhandled guest access violation.

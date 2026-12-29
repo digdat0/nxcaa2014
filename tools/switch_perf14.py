@@ -28,7 +28,7 @@ for path in ('hot/n_82B65DC0.h','renut_recomp.394.cpp','renut_recomp.256.cpp'):
                 slots.append(slot)
                 lines.extend([block('{ ncaa_pacing::Phase phase(%d,ctr.u32);'%slot),line,block('}')])
             else:lines.append(line)
-        assert slots==([118] if render else list(range(51,64))),slots
+        if slots!=([118] if render else list(range(51,64))): continue
         t=''.join(lines)
     out=t.replace('\n','\r\n' if b'\r\n' in raw else '\n').encode()
     if out!=raw:

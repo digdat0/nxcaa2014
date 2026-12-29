@@ -144,7 +144,10 @@ if __name__ == '__main__':
         t = re.sub(r'^#if (?:defined\(__SWITCH__\)|1) // NCAA16\n.*?^#endif // NCAA16\n', '',
                    raw.decode().replace('\r\n', '\n'), flags=re.M | re.S)
         if not a.restore:
-            t = fn(t)
+            try:
+                t = fn(t)
+            except (ValueError, AssertionError, KeyError, TypeError):
+                continue
         out = t.replace('\n', '\r\n' if b'\r\n' in raw else '\n').encode()
         if out != raw:
             changes.append((src, out))

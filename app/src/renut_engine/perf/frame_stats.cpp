@@ -276,7 +276,7 @@ void OnGameFrame() {
   }
 }
 
-void OnGpuFrame(double ms) {
+void OnGpuFrame(double ms, uint32_t, double, double, double) {
   banjo::renut_gpu::StatsGpuFrame(ms);
   banjo::profiler::SetGpuFrameMs(ms);  // the profiler window's "GPU Frame" (package 27: nobody fed it before)
   State& s = S();

@@ -5329,8 +5329,8 @@ HostTexture *ResolveLevelsLocked(HostTexture *dest, u32 texture_va, u32 level,
   HostTexture *const result = made.get();
   // Retire takes the old image's entries out of the page maps: whether it was its page's destination is read first (an
   // entry looked up afterwards would be made empty, and ResolvedAlias reads it).
-  const auto page_entry = g_resolve_targets.find(fetch.BasePage());
-  const bool latest = page_entry != g_resolve_targets.end() && page_entry->second == old;
+  const auto *page_entry = g_resolve_targets.find(fetch.BasePage());
+  const bool latest = page_entry && *page_entry == old;
   Retire(*slot);
   slot = std::move(made);
   if (latest)

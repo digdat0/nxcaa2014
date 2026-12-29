@@ -2,6 +2,7 @@
  * @file    gpu/backend/queued.cpp
  */
 #include "renut_engine/gpu/backend/queued.h"
+void NcaaRestoreEngineMarks(uint32_t device_va, renut::gpu::d3d::Device *device);  // ncaa: d3d/hooks/state.cpp
 #include <rex/latched_switch.h>  // port 459
 #include "renut_engine/gpu/host_batch.h"  // blur-nx (2026-11-18, the Renut host batch)
 #include "renut_engine/gpu/banjo_renut_checks.h"  // port 1091: QueueKickFlush
@@ -2722,6 +2723,7 @@ void MarkUnmarkedGroups(d3d::Device *device) {
 // their packets; a snapshot taken after this has them clear, as the command
 // buffer ops' do.
 void ClearPending(d3d::Device *device, u32 device_va) {
+  ::NcaaRestoreEngineMarks(device_va, device);  // ncaa: before anything reads the pending marks
   // banjo-nx (from sa2-nx) (banjo_renut_snapshot_deltas): the dirty constant groups a whole capture consumes go with the chain's next
   // delta (its callers hold g_delta.mutex when the deltas are on).
   if (device == g_delta.device.load(std::memory_order_relaxed)) {
@@ -4712,6 +4714,7 @@ template <bool kUsual, typename Place>
   } else {
     tagged |= OwnDeclarationBits(bytes, device_va);  // port 601; renut-ultimate (A/B 728): tags_off
   }
+  ::NcaaRestoreEngineMarks(kUsual ? sh.dev_va : device_va, device);  // ncaa: before anything reads the pending marks
   const uint64_t vs = c.vs | d3d::PendingVertexGroups(device);
   const uint64_t ps = c.ps | d3d::PendingPixelGroups(device);
   // Port 1841 (host code round 2, 2026-12-27; in-run A/B 1272): the shadow's lines of these groups asked for here, in front of the chunks and the
@@ -5822,7 +5825,6 @@ DrawCapture *CaptureDelta(u32 device_va, const DrawCall &call) {
                      : GuestPtr<d3d::Device>(device_va);
   if (!device)
     return nullptr;
-  extern void NcaaRestoreEngineMarks(uint32_t device_va, renut::gpu::d3d::Device *device);  // ncaa: d3d/hooks/state.cpp
   ::NcaaRestoreEngineMarks(device_va, device);  // ncaa: before anything reads the pending marks
   DeltaChain &c = g_delta;
   // Port 391: the layout guard, before any path below consumes the marks (a pointer compare, two ORs and a count; a
@@ -6307,8 +6309,10 @@ void NoteKickQueued() { g_draws_since_kick.store(0, std::memory_order_relaxed); 
 
 // Port 1412: the layout guard's look at a usual draw (until it retires). True: the usual way still holds.
 [[gnu::noinline]] bool UsualGuardLook(DeltaChain &c, u32 device_va, const u8 *bytes) {
+  auto *const device = const_cast<d3d::Device *>(reinterpret_cast<const d3d::Device *>(bytes));
+  ::NcaaRestoreEngineMarks(device_va, device);  // ncaa: before LayoutGuardLook inspects pending marks
   if (g_layout_guard.period != 0)
-    LayoutGuardLook(reinterpret_cast<const d3d::Device *>(bytes));
+    LayoutGuardLook(device);
   else
     c.guard_look = false;
   return c.usual_va.load(std::memory_order_relaxed) == device_va;
@@ -6440,6 +6444,7 @@ static_assert(sizeof(Named) == sizeof(DeltaHeader));  // (a held draw's record h
   std::memcpy(&word, bytes + d3d::kDeviceOffsetVertexDeclaration, 4);
   if (word == c.own_word) [[unlikely]]
     OwnDeclarationMet(bytes);
+  ::NcaaRestoreEngineMarks(sh.dev_va, device);  // ncaa: before TakeNamed reads pending marks
   const uint64_t vs = c.vs | d3d::PendingVertexGroups(device);
   const uint64_t ps = c.ps | d3d::PendingPixelGroups(device);
   c.vs = c.ps = 0;
@@ -6621,6 +6626,7 @@ template <bool kPlain>
   const u32 binding = LastBindingOf(__builtin_bswap32(vs_word));  // (before State().mutex, as ever)
   if (!DirectDrawBegins(bytes))
     return false;
+  ::NcaaRestoreEngineMarks(device_va, device);  // ncaa: before MarkUnmarkedGroups / LayoutGuardLook
   if (!c.skip_unmarked.load(std::memory_order_relaxed))
     MarkUnmarkedGroups(device);
   if (!c.skip_guard.load(std::memory_order_relaxed) && g_layout_guard.period != 0)
@@ -7569,6 +7575,7 @@ template <bool kLooked, typename Write>
   if (vs == kEntryUnknown || ps == kEntryUnknown) [[unlikely]]
     return false;
   // ClearPending's steps, which has their story.
+  ::NcaaRestoreEngineMarks(device_va, device);  // ncaa: before deferred capture reads pending marks
   if (device == c.device.load(std::memory_order_relaxed)) {
     c.vs |= d3d::PendingVertexGroups(device);
     c.ps |= d3d::PendingPixelGroups(device);

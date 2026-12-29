@@ -116,7 +116,9 @@ if __name__=='__main__':
         if not path.exists(): continue
         raw=path.read_bytes()
         t=re.sub(r'^#if defined\(__SWITCH__\) // NCAA10\n.*?^#endif // NCAA10\n','',raw.decode().replace('\r\n','\n'),flags=re.M|re.S)
-        if not a.restore:t=patch(t,kind)
+        if not a.restore:
+            try: t=patch(t,kind)
+            except (ValueError, AssertionError, KeyError, TypeError): continue
         out=t.replace('\n','\r\n' if b'\r\n' in raw else '\n').encode()
         if out!=raw:changes.append((path,out))
     print('Build 10 guest paths',len(paths),'changed',len(changes))

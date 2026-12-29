@@ -68,6 +68,9 @@ REXCVAR_DEFINE_BOOL(dmc_end_vertices_flush, true, "Banjo/Enhancements",
 
 using namespace renut::gpu;
 
+REX_IMPORT(__imp__sub_82468FA0, GameGpuLoadShaderConstants, void(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t));
+REX_IMPORT(__imp__sub_82468ED8, GameGpuSetShaderConstants, void(uint32_t, uint32_t, uint32_t));
+
 namespace {
 
 // katamari_diag_viewport_log_s, read once (0: no [vplog]).
@@ -269,7 +272,6 @@ void D3DDevice_SetPixelShaderConstantI_hook(u32 device, u32 start, mapped_u32 da
 // camera matrices (vertex c156-c159 among them) this way, so they never reached the device's constants, which Renut
 // reads: every stadium draw had a zero matrix and nothing of the 3D scene rasterized. The registers are copied into the
 // device here, at the call (the GPU reads them when it runs the packet), and marked as a set constant is.
-REX_IMPORT(__imp__sub_82468FA0, GameGpuLoadShaderConstants, void(u32, u32, u32, u32, u32));
 
 // ncaa: the float constant groups the engine has set through these two setters (bit 63 - group, per stage).
 static std::atomic<uint64_t> g_engine_constant_groups[2];
@@ -316,7 +318,6 @@ void GpuLoadShaderConstants_hook(u32 device_va, u32 stage, u32 start, u32 data, 
 // lit surface was black. The values are copied into the device here, as for the load above.
 constexpr u32 kGpuConstantEntries = 0x83E92824;  // ncaa: the table's address
 constexpr u32 kGpuConstantContext = 0x83E927A0;  // ncaa: -> the context whose device the packets go to
-REX_IMPORT(__imp__sub_82468ED8, GameGpuSetShaderConstants, void(u32, u32, u32));
 
 void GpuSetShaderConstants_hook(u32 index, u32 data, u32 count) {
   GameGpuSetShaderConstants(index, data, count);
