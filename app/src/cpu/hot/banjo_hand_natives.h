@@ -108,8 +108,10 @@ enum : uint32_t {
   kNcaaPalette = 30,       // sub_8245B8B0
   kNcaaRecordInit = 31,    // sub_82DD69F0
   kNcaaRecordCopy = 32,    // sub_82DE5CC8
+  kBaseNatives = 33,
   kNatives = 33
 };
+inline constexpr uint32_t kOwnAddresses[1] = {0};
 extern uint8_t g_state[kNatives];
 uint8_t Init(uint32_t which);
 [[gnu::always_inline]] inline bool On(uint32_t which) {

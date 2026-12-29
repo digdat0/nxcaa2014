@@ -1,5 +1,5 @@
 @echo off
-rem Builds the Switch NRO: app\out\switch\renut.nro, copied to nxcaa2014.nro beside it (the project's name).
+rem Builds the Switch NRO: app\out\switch\renut.nro
 rem Usage: tools\build_switch.bat [extra cmake --build args]
 rem   NVK_SDK (env) overrides the Mesa/NVK SDK folder (must contain lib\libvulkan.a).
 rem   BUILD_DIR (env) another build folder; CMAKE_EXTRA (env) more configure options for a new folder
@@ -13,13 +13,10 @@ rem   folder's cache when it holds the other value. Unset, a new folder has them
 rem   (the option's Switch default), and GUARD_FORMS=ON sets them OFF (a guard needs its hooks). Each form has its own
 rem   PGO profile: pgo\ (hooked) and pgo-inplace\ (in place), docs/building.md.
 rem Uses the VS-bundled CMake/Ninja (Windows paths) and devkitA64 GCC via the toolchain file.
-set "VSROOT=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools"
-rem NCAA 2014-nx: this machine's Python (as tools\pc_env.bat); PYTHON_DIR can be set beforehand.
-if "%PYTHON_DIR%"=="" set "PYTHON_DIR=%LOCALAPPDATA%\Programs\Python\Python315"
-set "PYTHON_FWD=%PYTHON_DIR:\=/%/python.exe"
-set "PATH=%PYTHON_DIR%;%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%"
-rem NCAA 2014-nx: Git for Windows ahead of an msys2 git on the PATH (the build stamp's git status; tools\pc_env.bat).
-if exist "%ProgramFiles%\Git\cmd\git.exe" set "PATH=%ProgramFiles%\Git\cmd;%PATH%"
+rem Port 1158: VSROOT and PYROOT (no space) as in tools\pc_env.bat.
+if "%VSROOT%"=="" set "VSROOT=C:\Program Files (x86)\Microsoft Visual Studio\18\BuildTools"
+if "%PYROOT%"=="" set "PYROOT=C:\Python314"
+set "PATH=%PYROOT%;%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;%VSROOT%\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;%PATH%"
 set "DEVKITPRO=C:/devkitPro"
 set "ROOT=%~dp0.."
 if "%NVK_SDK%"=="" set "NVK_SDK=C:/devkitPro/mesa-switch-main-nfsmw-source/mesa-switch-main/mesa-unified-install/opt/devkitpro/portlibs/switch"
@@ -29,7 +26,7 @@ if not exist "%BUILD_DIR%\CMakeCache.txt" (
   cmake -S "%ROOT%\app" -B "%BUILD_DIR%" -G Ninja -DCMAKE_BUILD_TYPE=Release ^
     "-DCMAKE_TOOLCHAIN_FILE=%ROOT%\tools\switch\cmake\switch-devkitA64.cmake" ^
     "-DREXSDK_DIR=%ROOT%\sdk" "-DREXGLUE_SWITCH_NVK_SDK=%NVK_SDK%" ^
-    "-DPYTHON_EXECUTABLE=%PYTHON_FWD%" "-DPython3_EXECUTABLE=%PYTHON_FWD%" %CMAKE_EXTRA% || exit /b 1
+    -DPYTHON_EXECUTABLE=%PYROOT:\=/%/python.exe -DPython3_EXECUTABLE=%PYROOT:\=/%/python.exe %CMAKE_EXTRA% || exit /b 1
 )
 rem renut-ultimate (2026-11-11, port 78; sasrt-nx's idea 27, its -GuardForms): GUARD_FORMS re-configures the folder only
 rem when its cache holds the other value (the hot sources then compile again in the other form).
@@ -43,5 +40,4 @@ if not "%GUARD_FORMS%"=="" findstr /x /i /c:"SASRT_HOT_GUARD_FORMS:BOOL=%GUARD_F
 if not "%BANJO_RECONFIGURE%"=="" (
   cmake %BANJO_RECONFIGURE% "%BUILD_DIR%" || exit /b 1
 )
-cmake --build "%BUILD_DIR%" -j %JOBS% %* || exit /b 1
-if exist "%BUILD_DIR%\renut.nro" copy /y "%BUILD_DIR%\renut.nro" "%BUILD_DIR%\nxcaa2014.nro" >nul
+cmake --build "%BUILD_DIR%" -j %JOBS% %*

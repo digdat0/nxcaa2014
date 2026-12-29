@@ -24,9 +24,6 @@
 #include <arm_neon.h>
 #endif
 #include <vector>
-#include "renut_engine/gpu/ncaa_perf9.h"
-#include "renut_engine/gpu/ncaa_submission.h"
-#include "renut_engine/gpu/banjo_renut_checks.h"
 
 #include <fmt/format.h>
 #include <chrono>
@@ -56,8 +53,8 @@ extern "C" char *fake_heap_end;  // libnx: the end of the malloc heap
 #include "renut_engine/gpu/render/textures.h"  // banjo-nx (2026-10-28): TextureFrameLocked (the packet census's frames)
 #include "renut_engine/gpu/render/surfaces.h"  // blur-nx (2026-11-10, port 76; its key 215): StackHeaderSet
 
+#include <rex/chrono/raw_ticks.h>  // port 1699
 #include <rex/cvar.h>
-REXCVAR_DECLARE(int32_t, ncaa_midframe_kick_draws);
 
 // banjo-nx (2026-10-26): recording from the setters' marks (d3d_native.h).
 // blur-nx (2026-11-13, NewOp's scan: the nx race profile had NoteSetWords at about a third of NewOp, ~1.2 ms a frame on
@@ -413,6 +410,7 @@ struct OpCall {
   u32 up_vertices = kNoUp, up_indices = kNoUp;  // arena offsets
   u32 vs_word = 0, ps_word = 0;                 // the device's shader words when recorded (prefetch only)
   u32 decl_word = 0;  // banjo-nx (2026-10-28): the device's vertex declaration word when recorded (prefetch only)
+  u32 own_declaration = 0;  // port 1183: DrawCall::own_declaration (in the padding before state_key)
   // banjo-nx (2026-10-28, host packets, banjo_renut_host_packets): the op's packet words as a key (the device words a
   // packet's answers read: kPacketWords), 0 when not made. NewOp keeps it per device as the XOR of each chunk's mixed
   // hash, so an op hashes only the chunks it copies that hold such words (PacketChunkPart).
@@ -494,6 +492,7 @@ inline DrawCall CallOf(const OpCall &c, const u8 *arena) {
   d.base_vertex = c.base_vertex;
   d.start_index = c.start_index;
   d.tessellation = c.tessellation;
+  d.own_declaration = c.own_declaration;  // port 1183
   d.up_vertices = c.up_vertices != kNoUp ? arena + c.up_vertices : nullptr;
   d.up_stride = c.up_stride;
   d.up_vertex_count = c.up_vertex_count;
@@ -510,6 +509,7 @@ inline void SetOpCall(OpCall &o, const DrawCall &c, const u8 *device) {
   o.base_vertex = c.base_vertex;
   o.start_index = c.start_index;
   o.tessellation = c.tessellation;
+  o.own_declaration = c.own_declaration;  // port 1183
   o.up_stride = c.up_stride;
   o.up_vertex_count = c.up_vertex_count;
   o.up_indices_32 = c.up_indices_32;
@@ -592,9 +592,6 @@ uint64_t g_sort_replayed_runs = 0, g_sort_replayed_draws = 0, g_sort_refused_run
 uint64_t g_sort_verified = 0, g_sort_verify_differ = 0;  // banjo_renut_shadow_sort_verify's
 
 struct HostCommandBuffer {
-  // Capture only child references under the recording lock. Keep their original order.
-  std::vector<u32> children;
-  u32 recordedDraws = 0;
   std::vector<Op> ops;
   std::vector<u8, DefaultInitAllocator<u8>> arena;
   uint64_t id = 0;  // banjo-nx (2026-10-26): a number per recording (the objects are pooled), for the census
@@ -627,8 +624,6 @@ struct HostCommandBuffer {
   // after its function returned.
   std::vector<std::pair<u32, StackHeaderSet>> stack_headers;
   void ClearSortPlan() {  // (called where a buffer starts a new recording: the stack headers go with the old ops too)
-    children.clear();
-    recordedDraws = 0;
     sort_runs.clear();
     sort_entries.clear();
     sort_pairs.clear();
@@ -691,11 +686,7 @@ struct DeviceRecording {
 // A RunCommandBuffer's buffer and every buffer it runs in turn, as they were
 // when it was issued: the render thread replays it later, by when the game
 // may be recording the next frame's into the same D3DCommandBuffers.
-#if defined(NCAA_PERF5)
-using BufferSet = ncaa9::Recordings<HostCommandBuffer>;
-#else
 using BufferSet = std::unordered_map<u32, std::shared_ptr<HostCommandBuffer>>;
-#endif
 
 // blur-nx (2026-11-17, the 24-hour run; blur_renut_record_spin): the record mutex. The game threads that record
 // (the frame jobs, Game Master) take it some 30,000 times a second for a microsecond or so; Horizon's mutex parks a
@@ -786,7 +777,7 @@ size_t g_free_bytes = 0;  // arena and op capacity of g_free_buffers
 std::atomic<size_t> g_live_buffers{0};
 
 size_t CapacityBytes(const HostCommandBuffer &buffer) {
-  return buffer.children.capacity() * sizeof(u32) + buffer.arena.capacity() + buffer.ops.capacity() * sizeof(buffer.ops[0]);
+  return buffer.arena.capacity() + buffer.ops.capacity() * sizeof(buffer.ops[0]);
 }
 
 // banjo-nx (2026-10-28, the d4 console crash: std::bad_alloc in CopyState's arena growth on a recording thread, the heap
@@ -903,8 +894,7 @@ inline std::atomic<u32> &CbGeneration(u32 command_buffer) {
 }
 // blur-nx (2026-11-17, blur_renut_flush_fast_local): g_pending_vertices' entries per device, hashed (a collision only
 // costs a lock), changed with the list under g_record_mutex; FlushRecordedVertices reads its own device's without it.
-std::atomic<u32> g_pending_by_device[64];
-inline std::atomic<u32> &PendingOf(u32 device_va) { return g_pending_by_device[(device_va * 2654435761u) >> 26]; }
+inline std::atomic<u32> &PendingOf(u32 device_va) { return g_vertices_waiting[VerticesWaitingSlot(device_va)].recorded; }
 inline void BumpRecordGeneration(u32 command_buffer) {
   g_record_generation.fetch_add(1, std::memory_order_acq_rel);
   CbGeneration(command_buffer).fetch_add(1, std::memory_order_acq_rel);
@@ -2485,8 +2475,8 @@ Op *NewOp(u32 device_va, OpKind kind, HostCommandBuffer **out_buffer) {
   }
   HostCommandBuffer &buffer = *found;
   DeviceRecording &set = *found_set;
-  const uint64_t vs_dirty = u64(device->m_Pending[0]);
-  const uint64_t ps_dirty = u64(device->m_Pending[1]);
+  const uint64_t vs_dirty = d3d::PendingVertexGroups(device);
+  const uint64_t ps_dirty = d3d::PendingPixelGroups(device);
   // banjo-nx (2026-10-26, banjo_renut_tags): the other tags as chunks, before they are cleared (native::TagChunks).
   const uint64_t tags[3] = {u64(device->m_Pending[2]), u64(device->m_Pending[3]), u64(device->m_Pending[4])};
   const uint64_t tag_chunks = native::TagChunks(tags[0], tags[1], tags[2]);
@@ -2500,7 +2490,6 @@ Op *NewOp(u32 device_va, OpKind kind, HostCommandBuffer **out_buffer) {
   const bool hb_census = ::renut::gpu::host_batch::CensusOn();
   const size_t ops_capacity = hb_census ? buffer.ops.capacity() : 0;
   Op &op = buffer.ops.emplace_back();
-  buffer.recordedDraws += kind == OpKind::Draw;
   if (hb_census) {
     ::renut::gpu::host_batch::Add(::renut::gpu::host_batch::kOps);
     if (buffer.ops.capacity() != ops_capacity)
@@ -3707,7 +3696,7 @@ struct Scope {
       }
       // The draw reads its inherited constants from the running device.
       const ReplayConstants constants{running, op.vs_set, op.ps_set, &vs_dirty, &ps_dirty, replay, groups};
-      ++replayed_draws;  // banjo-nx (2026-10-23): counted once for the buffer (CountDrawSource), not at every draw
+      ++replayed_draws;  // banjo-nx (2026-10-23): counted once for the buffer (CountReplayedDraws), not at every draw
       if (hints) {
         const uint64_t seq = NextChainSeq();
         g_chain_hint.seq = seq;
@@ -3819,7 +3808,7 @@ struct Scope {
   }
   SetReplayPredicationLocked(previous_predication);
   if (replayed_draws)
-    banjo::renut_gpu::CountDrawSource(1, replayed_draws);
+    banjo::renut_gpu::CountReplayedDraws(replayed_draws);
 }
 
 // The buffer and those it runs, nested up to kMaxRunDepth, with their pending
@@ -3834,8 +3823,10 @@ void CaptureBuffers(u32 command_buffer_va, u32 depth, BufferSet &buffers) {
   if (it == g_buffers.end() || !it->second)
     return;
   buffers.emplace(command_buffer_va, it->second);
-  for (u32 child : it->second->children)
-    CaptureBuffers(child, depth + 1, buffers);
+  for (const Op &op : it->second->ops) {
+    if (op.kind == OpKind::Run)
+      CaptureBuffers(op.command_buffer, depth + 1, buffers);
+  }
 }
 
 // sasrt-nx (2026-12-03, the vertex explosions at frames ahead 1, part 2; game thread, at a run): the run's recordings'
@@ -3881,8 +3872,8 @@ void BeginRecording(u32 device_va, u32 command_buffer_va) {
   slot->inherit_built = false;
   slot->inherit_chunk_ready = false;  // blur-nx (2026-11-18, #3)
   if (const auto *device = GuestPtr<const d3d::Device>(device_va)) {
-    set.vs = u64(device->m_Pending[0]);
-    set.ps = u64(device->m_Pending[1]);
+    set.vs = d3d::PendingVertexGroups(device);
+    set.ps = d3d::PendingPixelGroups(device);
     std::memcpy(set.begin_image, device, sizeof(set.begin_image));
   }
 }
@@ -3904,26 +3895,26 @@ void ReleaseSpareBuffersNow() {
 }
 
 // banjo-nx (2026-10-28, the heap): see command_buffers.h.
-void ReleaseSpareBuffersWhenHeapShort() {
+uint64_t ReleaseSpareBuffersWhenHeapShort(uint64_t now_ticks) {
 #if defined(__SWITCH__)
-  static int64_t next_ms = 0;
-  const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
-                          std::chrono::steady_clock::now().time_since_epoch())
-                          .count();
-  if (now < next_ms)
-    return;
-  next_ms = now + 5000;
+  static constinit uint64_t due = 0;
+  if (now_ticks < due)
+    return due;
+  due = now_ticks + rex::chrono::RawTicksOfMs(5000);
   const char *top = static_cast<const char *>(sbrk(0));
   const uint64_t room = (top && fake_heap_end > top) ? uint64_t(fake_heap_end - top) : 0;
   if (room >= (uint64_t(256) << 20))
-    return;
+    return due;
   std::vector<std::unique_ptr<HostCommandBuffer>> spare;
   {
     std::lock_guard lock(g_free_mutex);
     spare.swap(g_free_buffers);
     g_free_bytes = 0;
   }
-  // (freed here, outside the lock)
+  return due;  // (freed here, outside the lock)
+#else
+  (void)now_ticks;
+  return UINT64_MAX;
 #endif
 }
 
@@ -4195,15 +4186,13 @@ std::string ReplayRepeatCensusReport() {
 
 void RecordRun(u32 device_va, u32 command_buffer_va) {
   HostCommandBuffer *buffer = nullptr;
-  if (Op *op = NewOp(device_va, OpKind::Run, &buffer)) {
+  if (Op *op = NewOp(device_va, OpKind::Run, &buffer))
     op->command_buffer = command_buffer_va;
-    buffer->children.push_back(command_buffer_va);
-  }
 }
 
-// ssasr-nx (2026-11-26, batch 4 #15): this device's count of waiting recorded vertices, for the hooks' inline check
-// (command_buffers.h RecordedVerticesNoneFor).
-std::atomic<u32> *const g_recorded_pending_by_device = g_pending_by_device;
+// ssasr-nx (2026-11-26, batch 4 #15): each device's counts of waiting vertices, for the hooks' inline check
+// (command_buffers.h VerticesWaitingNone).
+WaitingVertices g_vertices_waiting[64];
 
 void FlushRecordedVertices(u32 device_va) {
   // banjo-nx (2026-10-20, from sa2-nx, banjo_renut_callbacks_fast): every hook calls this first; nothing pending (always so without
@@ -4576,6 +4565,18 @@ struct HeldTileRun {
 };
 std::mutex g_tiles_once_mutex;
 HeldTileRun g_held;  // run null: none
+// Port 1582: g_held taken, or set, under its mutex, with the flag every push looks at (render_thread.h PushLook): the hook is called only
+// while a run is held.
+HeldTileRun TakeHeldRunLocked() {
+  render_thread::g_push_look.run_held.store(false, std::memory_order_relaxed);
+  HeldTileRun held = std::move(g_held);
+  g_held = {};
+  return held;
+}
+void HoldRunLocked(HeldTileRun run) {
+  g_held = std::move(run);
+  render_thread::g_push_look.run_held.store(true, std::memory_order_relaxed);
+}
 std::atomic<uint64_t> g_tiles_once_merged{0}, g_tiles_once_single{0};
 std::atomic<uint32_t> g_tiles_once_why[6];  // per-tile runs by reason, below
 constexpr const char *kTilesOnceWhy[6] = {"another buffer", "a clear or resolve in it", "the running device differs",
@@ -4664,8 +4665,7 @@ void FlushHeldTileRun() {
     std::lock_guard lock(g_tiles_once_mutex);
     if (!g_held.run)
       return;
-    held = std::move(g_held);
-    g_held = {};
+    held = TakeHeldRunLocked();
   }
   g_tiles_once_single.fetch_add(1, std::memory_order_relaxed);
   g_tiles_once_why[5].fetch_add(1, std::memory_order_relaxed);
@@ -4695,7 +4695,7 @@ bool TilesOnce(u32 device_va, const u8 *device, u32 command_buffer_va, const std
   static const bool on = [] {
     const bool v = REXCVAR_GET(vivapinata_tiles_once);
     if (v)
-      render_thread::SetBeforePushHook(&FlushHeldTileRun);
+      render_thread::SetBeforePushHook(&FlushHeldTileRun, &render_thread::g_push_look.run_held);  // (port 1582)
     return v;
   }();
   if (!on)
@@ -4768,8 +4768,7 @@ bool TilesOnce(u32 device_va, const u8 *device, u32 command_buffer_va, const std
       for (u32 i = 0; i < tiles; ++i)
         all = all && (g_held.predication & (3u << (2 * i)));
       if (all) {
-        HeldTileRun held = std::move(g_held);
-        g_held = {};
+        HeldTileRun held = TakeHeldRunLocked();
         lock.unlock();
         QueueReplay(held.run, held.command_buffer, held.predication);
       }
@@ -4783,8 +4782,7 @@ bool TilesOnce(u32 device_va, const u8 *device, u32 command_buffer_va, const std
     }
     g_tiles_once_why[why].fetch_add(1, std::memory_order_relaxed);
     // The held one goes as it was; this one is held in its place (it may have a twin of its own).
-    HeldTileRun held = std::move(g_held);
-    g_held = {};
+    HeldTileRun held = TakeHeldRunLocked();
     lock.unlock();
     g_tiles_once_single.fetch_add(1, std::memory_order_relaxed);
     QueueReplay(held.run, held.command_buffer, held.predication);
@@ -4795,48 +4793,10 @@ bool TilesOnce(u32 device_va, const u8 *device, u32 command_buffer_va, const std
     g_tiles_once_single.fetch_add(1, std::memory_order_relaxed);
     return false;
   }
-  g_held.run = run;
-  g_held.command_buffer = command_buffer_va;
-  g_held.predication = predication;
-  g_held.device_va = device_va;
+  HoldRunLocked({run, command_buffer_va, predication, device_va});
   return true;
 }
 }  // namespace
-
-// A Run inherits only groups the recording has not supplied. The first
-// op's vs_set/ps_set are lower bounds on every later op (NewOp ORs bits
-// until BeginRecording starts a new buffer). Nested replays inherit from
-// MergeInherited, which follows the same masks. Keep a complete snapshot
-// for tiles because SameButPredication inspects the entire device.
-static void SnapshotRun(Run &run, const u8 *device, u32 command_buffer_va) {
-#if defined(NCAA_PERF5)
-  static_assert(d3d::kDeviceOffsetPredication >= kTailBegin);
-  if (!(device[native::off::Flags] & 0x20)) {
-    auto it = run.buffers.find(command_buffer_va);
-    if (it != run.buffers.end() && it->second && !it->second->ops.empty()) {
-      const Op &first = it->second->ops.front();
-      run.running.resize(d3d::kDeviceSnapshotSize);
-      u8 *dst = run.running.data();
-      std::memcpy(dst + kFetchBegin, device + kFetchBegin, kFetchBytes);
-      std::memcpy(dst + kTailBegin, device + kTailBegin, kTailBytes);
-      auto inherit = [&](u32 base, uint64_t provided) {
-        ForEachGroupRun(~provided, [&](u32 start, u32 count) {
-          const u32 at = base + start * kConstantGroupBytes;
-          std::memcpy(dst + at, device + at, count * kConstantGroupBytes);
-        });
-      };
-      inherit(kVertexShaderF, first.vs_set);
-      inherit(kPixelShaderF, first.ps_set);
-      static thread_local uint64_t runs = 0, avoided = 0;
-      avoided += kFetchBegin + kConstantGroupBytes * (std::popcount(first.vs_set) + std::popcount(first.ps_set));
-      if (((++runs) & 65535) == 0)
-        RGPU_INFO("[ncaa6] {} command runs, {} snapshot bytes avoided", runs, avoided);
-      return;
-    }
-  }
-#endif
-  run.running.assign(device, device + d3d::kDeviceSnapshotSize);
-}
 
 void QueueRunCommandBuffer(u32 device_va, u32 command_buffer_va) {
   FlushDeferredVertices(device_va);
@@ -4844,6 +4804,7 @@ void QueueRunCommandBuffer(u32 device_va, u32 command_buffer_va) {
   if (!device)
     return;
   auto run = NewRun();  // blur-nx (2026-11-17, blur_renut_run_pool)
+  run->running.assign(device, device + d3d::kDeviceSnapshotSize);
   {
     // blur-nx (2026-11-18, the Renut host batch's census, #28): the time to take the record lock here (the Game Master).
     const bool hb_census = ::renut::gpu::host_batch::CensusOn();
@@ -4857,7 +4818,6 @@ void QueueRunCommandBuffer(u32 device_va, u32 command_buffer_va) {
     }
     CaptureBuffers(command_buffer_va, 0, run->buffers);
   }
-  SnapshotRun(*run, device, command_buffer_va);
   SasrtNoteRunKickRanges(run->buffers, device);  // sasrt-nx (2026-12-03, the vertex explosions at frames ahead 1, part 2)
   // banjo-nx (2026-10-27, banjo_renut_shadow_sort): each captured recording's sorted runs, here and not on the render
   // thread (once a recording: a buffer run again keeps its plan).
@@ -4883,8 +4843,7 @@ void QueueRunCommandBuffer(u32 device_va, u32 command_buffer_va) {
   // vivapinata-nx (2026-11-11, vivapinata_tiles_once): a tile's run may wait for its twin (TilesOnce).
   if (TilesOnce(device_va, device, command_buffer_va, run))
     return;
-  const u32 mask = Predication(run->running.data());
-  QueueReplay(std::move(run), command_buffer_va, mask);
+  QueueReplay(run, command_buffer_va, Predication(run->running.data()));
 }
 
 void ReleaseCommandBuffer(u32 command_buffer_va) {
