@@ -39,17 +39,17 @@ If you prefer to copy files yourself:
 
 ---
 
-## Current Status (Base 2082 PGO — Dec 29, 2026)
+## Current Status (Base 2082 PGO Pass 2 — Dec 29, 2026)
 
 Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 1020.0 MHz`, `GPU 460.8 MHz`, `MEM 1331.2 MHz`, 4 cores) in full 1280×720 stadium games:
 
 | Area | Status |
 |---|---|
 | **Full stadium gameplay, menus, weather, replays** | Working, 100% stock visuals (field, logos, jerseys, crowd, sidelines) |
-| **Audio & commentary** | Working (XMA on Core 3, priority 45) |
-| **Frame rate (vanilla clocks)** | **50.10 FPS average** (peaks **56.3 FPS**; 60% of active stadium play ≥ 50 FPS) |
-| **Simulation speed (vanilla clocks)** | **93.44% average** (peaks **100.4%**, normal 1.0× guest time) |
-| **Render / GPU timing** | **10.05 ms** render thread / **17.46 ms** GPU busy |
+| **Audio & commentary** | Working (XMA on Core 3, priority 45, lock-free kick + paired pump) |
+| **Frame rate (vanilla clocks)** | **53.12 FPS average** (peaks **58.75 FPS**; 84% of active stadium play ≥ 50 FPS) |
+| **Simulation speed (vanilla clocks)** | **96.18% average** (peaks **100.07%**; 77% of active stadium play ≥ 95%, normal 1.0× guest time) |
+| **Render / GPU timing** | **8.52 ms** render thread / **16.58 ms** GPU busy (under 16.67 ms 60 FPS GPU budget) |
 | **Shader compile stutter** | None with `deko3d_shaders.bin` precompiled cache |
 | **Resolution & options** | 1280×720 internal; in-game menu supports CMAA2, SMAA, TAA, FSR 3.1, and optional LSFG frame generation |
 

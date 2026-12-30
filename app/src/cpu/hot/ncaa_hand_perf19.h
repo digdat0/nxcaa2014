@@ -427,10 +427,19 @@ template <class S>
         __builtin_prefetch(d + off + 128u, 1, 0);
       }
       for (uint32_t k = 0; k < 64u; k += 16u) {
+#if defined(__aarch64__)
+        // Gain is splatted across all 4 lanes: REV32 reverses bytes per float without shuffling lanes.
+        const auto a = vrev32q_u8(vld1q_u8(src + off + k));
+        const auto b = vrev32q_u8(vld1q_u8(d + off + k));
+        const auto vr = REX_VMADDFP(vg, simde__m128_from_neon_f32(vreinterpretq_f32_u8(a)),
+                                    simde__m128_from_neon_f32(vreinterpretq_f32_u8(b)));
+        vst1q_u8(d + off + k, vrev32q_u8(vreinterpretq_u8_f32(simde__m128_to_neon_f32(vr))));
+#else
         simde__m128 vs = simde_mm_castsi128_ps(REX_BSWAP128(simde_mm_load_si128((const simde__m128i*)(src + off + k))));
         simde__m128 vd = simde_mm_castsi128_ps(REX_BSWAP128(simde_mm_load_si128((const simde__m128i*)(d + off + k))));
         simde__m128 vr = REX_VMADDFP(vg, vs, vd);
         simde_mm_store_si128((simde__m128i*)(d + off + k), REX_BSWAP128(simde_mm_castps_si128(vr)));
+#endif
       }
     }
     MarkCardsRange<S>(base, dst_ea, bytes);

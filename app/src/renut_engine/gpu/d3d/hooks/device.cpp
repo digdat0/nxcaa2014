@@ -1246,7 +1246,8 @@ void D3DDevice_Swap_hook(u32 device_va, u32 front_buffer, u32 parameters) {
       const bool ok = RexSwitchSetCurrentThreadCoresWithSystem(0, 0xDu);
       RGPU_INFO("[ncaa8] swap preferred 0 mask D applied {}, normal guest priority", ok);
 #else
-      const bool ok = RexSwitchSetCurrentThreadCoresWithSystem(2, 0x5u);
+      // Keep Swap on core 0 (off render core 1 and off Sim's preferred core 2; mask 0xD allows overflow to 2/3).
+      const bool ok = RexSwitchSetCurrentThreadCoresWithSystem(0, 0xDu);
 #endif
       RGPU_INFO("[ncaa] the swapping thread off render core: {} (ncaa_swap_thread_off_render_core)", ok);
     }
