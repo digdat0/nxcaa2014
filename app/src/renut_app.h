@@ -141,6 +141,23 @@ static void NxcaaGpuTestRows(std::vector<blur::GameMenuDialog::Setting>& rows, i
     take.choices.push_back({"Unchecked (watch the picture)", "2", "2"});
     take.default_choice = 1;
     rows.insert(rows.begin() + 1, std::move(take));
+
+    // nxcaa2014 (2026-12-30): stadium crowd attendance percentage (0%..100% in 10% steps), top of the Game tab.
+    blur::GameMenuDialog::Setting crowd;
+    crowd.label = "Stadium crowd";
+    crowd.key = "ncaa_crowd_percent";
+    crowd.help = "Percentage of stadium seats filled (0% = empty stands, 50% = default for best vanilla FPS, "
+                 "100% = full stock stadium). Applies on the next stadium load.";
+    crowd.restart = false;
+    crowd.always_in_file = true;
+    crowd.no_wrap = true;
+    for (int p = 0; p <= 100; p += 10) {
+        const std::string v = std::to_string(p);
+        const std::string lbl = p == 0 ? "0% (Empty)" : (p == 50 ? "50% (Default)" : (p == 100 ? "100% (Full)" : v + "%"));
+        crowd.choices.push_back({lbl, v, v});
+    }
+    crowd.default_choice = 5;  // 50%
+    rows.insert(rows.begin(), std::move(crowd));
 }
 
 class RenutApp : public rex::ReXApp {

@@ -1952,7 +1952,7 @@ if(REXGLUE_PLATFORM_SWITCH)
     rexglue_switch_add_nro(renut
         NAME "${RENUT_GAME_NAME}"  # port 193: set once, above
         AUTHOR "digdat0"
-        VERSION "0.2.0"
+        VERSION "1.0.0"
         ${RENUT_ICON_ARG})
 endif()
 

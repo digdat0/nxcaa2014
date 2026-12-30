@@ -1,0 +1,97 @@
+name: Sync Web Installer Manifest
+
+on:
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to sync (leave empty for latest)"
+        required: false
+        default: ""
+
+jobs:
+  sync-installer:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download release assets from nxcaa2014
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/release_assets
+          TAG="${{ github.event.release.tag_name || github.event.inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --repo "${{ github.repository }}" --json tagName -q .tagName)
+          fi
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+          VERSION="${TAG#v}"
+          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          gh release download "$TAG" \
+            --repo "${{ github.repository }}" \
+            --pattern "nxcaa2014.nro" \
+            --pattern "renut.toml" \
+            --dir /tmp/release_assets
+
+      - name: Checkout nxcaa2014-installer
+        uses: actions/checkout@v4
+        with:
+          repository: digdat0/nxcaa2014-installer
+          token: ${{ secrets.INSTALLER_SYNC_TOKEN }}
+          path: installer
+
+      - name: Update manifest.json, nxcaa2014.nro.gz, and renut.toml
+        run: |
+          python3 - << 'EOF'
+          import gzip, hashlib, json, os, shutil
+
+          version = os.environ["RELEASE_VERSION"]
+          nro_src = "/tmp/release_assets/nxcaa2014.nro"
+          toml_src = "/tmp/release_assets/renut.toml"
+          rel_dir = "installer/release"
+
+          def sha256_file(p):
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+
+          nro_sha = sha256_file(nro_src)
+          toml_sha = sha256_file(toml_src)
+
+          gz_dst = os.path.join(rel_dir, "nxcaa2014.nro.gz")
+          with open(nro_src, "rb") as fin, gzip.open(gz_dst, "wb", compresslevel=6) as fout:
+              shutil.copyfileobj(fin, fout, length=1 << 20)
+
+          shutil.copy2(toml_src, os.path.join(rel_dir, "renut.toml"))
+
+          mpath = os.path.join(rel_dir, "manifest.json")
+          with open(mpath, "r", encoding="utf-8") as f:
+              m = json.load(f)
+
+          m["version"] = version
+          b = m["builds"][0]
+          b["nro_sha256"] = nro_sha
+          files = [x for x in b.get("files", []) if x.get("path") != "renut.toml"]
+          files.append({"path": "renut.toml", "source": "renut.toml", "with_cache": False, "sha256": toml_sha})
+          b["files"] = files
+
+          with open(mpath, "w", encoding="utf-8", newline="\n") as f:
+              json.dump(m, f, indent=2)
+              f.write("\n")
+
+          print(f"Synced v{version}: nro_sha256={nro_sha}, toml_sha256={toml_sha}")
+          EOF
+
+      - name: Commit and push installer update
+        working-directory: installer
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add release/manifest.json release/nxcaa2014.nro.gz release/renut.toml
+          if git diff --cached --quiet; then
+            echo "Installer already up to date."
+          else
+            git commit -m "Auto-sync release v${RELEASE_VERSION} from nxcaa2014 (${RELEASE_TAG})"
+            git push origin main
+          fi

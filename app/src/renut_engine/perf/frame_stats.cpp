@@ -16,13 +16,29 @@
 #include <vector>
 
 #include <fmt/format.h>  // blur-nx (2026-11-13): WaitReport
+#include <rex/cvar.h>
 #include <rex/made_at_start.h>  // port 1691
 #include <rex/platform.h>
 #include <rex/sys_counters.h>  // port 1696: ReportIsWritten
 #include "../../cpu/ncaa_pool.h"
 #include "../../cpu/ncaa_pacing.h"
-#if defined(__SWITCH__)
 #include "../../cpu/ncaa_stands.h"
+
+REXCVAR_DEFINE_INT32(ncaa_crowd_percent, 50, "NCAA",
+                     "Stadium crowd attendance percentage (0-100 in 10% steps; 0 = empty stadium, 50 = default, 100 = full stock). Takes effect on next stadium load.");
+
+namespace {
+struct NcaaStandsCvarBinder {
+  NcaaStandsCvarBinder() {
+    ncaa_stands::read_crowd_percent = []() -> uint32_t {
+      const int32_t v = REXCVAR_GET(ncaa_crowd_percent);
+      return v <= 0 ? 0u : (v >= 100 ? 100u : uint32_t(v));
+    };
+  }
+} g_ncaa_stands_cvar_binder;
+}  // namespace
+
+#if defined(__SWITCH__)
 #include "../gpu/ncaa_submission.h"
 #endif
 

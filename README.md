@@ -39,7 +39,7 @@ If you prefer to copy files yourself:
 
 ---
 
-## Current Status (v0.2.0 — Base 2082 PGO Pass 3B — Dec 29, 2026)
+## Current Status (v1.0.0 — Base 2082 PGO Pass 3C — Dec 30, 2026)
 
 Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 1020.0 MHz`, `GPU 460.8 MHz`, `MEM 1331.2 MHz`, 4 cores) in full 1280×720 stadium games:
 
@@ -96,7 +96,8 @@ Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 10
 ## Controls & In-Game Menu
 
 - **Controller:** Switch buttons map to the Xbox 360 layout (`input_xbox_layout = true`).
-- **In-Game Menu:** Press **`L + R + MINUS`** at any time to open the settings overlay (Graphics, Controls, Game, System). Changes preview live.
+- **In-Game Menu:** Press **`L + R + MINUS`** at any time to open the settings overlay (**Graphics**, **Controls**, **Game**, **System**).
+  - Under the **Game** tab, **Stadium crowd** lets you adjust stadium attendance from **`0% (Empty)`** to **`100% (Full)`** in `10%` steps (default `50%` for best vanilla-clock FPS; takes effect on the next stadium load and saves automatically to `renut.toml`).
 - **Exiting:** Close cleanly via the Switch **HOME** menu so caches and saves flush cleanly.
 
 ---
@@ -108,6 +109,7 @@ Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 10
 | Key | Recommended | What it does |
 |---|---|---|
 | `banjo_show_fps` | `true` / `false` | Show on-screen FPS counter |
+| `ncaa_crowd_percent` | `50` (`0`–`100`) | Stadium crowd attendance percentage in `10%` steps (`0` = empty stands, `50` = default for best vanilla FPS, `100` = full stock stadium; also in `L+R+MINUS` → **Game** tab) |
 | `input_menu_combo` | `"L+R+MINUS"` | Button combo to open the in-game menu |
 | `input_xbox_layout` | `true` | Match Xbox 360 face-button positions |
 | `renut_direct` | `false` | Keeps Swap (Core 0) and Render (Core 1) parallel for 50+ FPS |
