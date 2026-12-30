@@ -4,6 +4,10 @@
 
 > **You must supply your own copy of NCAA Football 14.** No copyrighted game assets, `.xex` binaries, or game shaders are included or distributed in this repository.
 
+## Current Status (v1.0.0)
+
+Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 1020.0 MHz`, `GPU 460.8 MHz`, `MEM 1331.2 MHz`, 4 cores) in full 1280×720 stadium games. Game runs solid 50-60fps with 97% gameplay speed.
+
 ---
 
 ## Quick Install (Recommended — Web Installer)
@@ -34,12 +38,6 @@ The web installer builds `deko3d_glsl.bin` directly from your game files so the 
 ```
 
 > `deko3d_glsl.bin` must sit right next to `nxcaa2014.nro`. `deko3d_shaders.bin` is optional, but strongly recommended so gameplay has zero shader-compilation stutter.
-
----
-
-## Current Status (v1.0.0 — Base 2082 PGO Pass 3C — Dec 30, 2026)
-
-Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 1020.0 MHz`, `GPU 460.8 MHz`, `MEM 1331.2 MHz`, 4 cores) in full 1280×720 stadium games. Game runs solid 50-60fps with 97% gameplay speed.
 
 ---
 
