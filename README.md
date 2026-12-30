@@ -1,201 +1,109 @@
-<h1 align=center>renut_nx_ultimate_base</h1>
+# nxcaa2014
 
-<p align=center>The Renut renderer for Nintendo Switch ports of Xbox 360 games, with every universal fix and optimisation of the ports so far in one place.</p>
+**NCAA Football 14 (Xbox 360)** running natively on the Nintendo Switch — a static recompilation powered by [ReXGlue](https://github.com/rexglue/rexglue-sdk) and the [reNut](https://github.com/masterspike52/reNut) deko3d renderer, built on `renut_nx_ultimate_base` (Port 2082).
 
-Each Switch port of an Xbox 360 game here (Banjo-Kazooie: Nuts & Bolts, Kameo, Halo 3, Viva Piñata, Ridge Racer 6, Sonic &
-All-Stars Racing Transformed, Blur, Pac-Man CE DX, Bangai-O HD and the others) carries its own copy of
-[reNut](https://github.com/masterspike52/reNut)'s Direct3D-level renderer on deko3d, and each copy fixed things the others
-never met. This repository puts them together: [katamari-nx](https://github.com/ChanseyIsTheBest/katamari-nx) 1.0.1 with
-the universal fixes and optimisations of the other ports applied to it, port by port, each with its source, its tests and
-its switch. A new port starts from here instead of from one game's copy.
+> **You must supply your own copy of NCAA Football 14.** No copyrighted game assets, `.xex` binaries, or game shaders are included or distributed in this repository.
 
-> [!NOTE]
-> As checked in, this builds **Beautiful Katamari**: the game layer (code generation manifest, hooks, keys, hand-written
-> functions) is katamari-nx's. The renderer, the shader translator, plume, the SDK and the tools are the shared part. You
-> need your own copy of a game to build anything; this repository holds no game files and no code generated from a game.
+---
 
-## What's new for players (29 December 2026)
+## Quick Install (Recommended — Web Installer)
 
-Since the update of 21 December. Ports built on this base get these with their next sync.
+The easiest way to set up **nxcaa2014** is the browser-based installer. Everything runs locally in your browser — your game files are never uploaded.
 
-- Reworked menu: Graphics, Controls, Game, System, Achievements. Changes show in the game at once, while the menu is open
-- New: TAA anti-aliasing, with its own settings
-- New: CMAA2 anti-aliasing (by Intel), which keeps text and textures sharper, at a similar cost to SMAA
-- New: 8x MSAA
-- New: 900p and 1080p in handheld mode, for a smoother picture (supersampling)
-- New: FSR 3.1 upscaling, from masagrator's Mafia II port, at 55% of its original GPU cost
-- New: dynamic frame generation, which aims for 60 fps even when the game runs below 30, thanks to youlaX
-- LSFG frame generation at about half the GPU cost, thanks to KazekiKitten; works at 360p/480p, can build its shaders on the Switch, memory leak fixed
-- Much lower CPU use (about 40% less in our Katamari test scene) from better generated code and removing the render thread (idea by masagrator)
-- About half the input lag: in Katamari, our test example, 22 ms instead of 41 ms from button press to picture
-- .nro files over a third smaller, less memory used
-- New: rumble strength, dead zone and response per stick, Switch Frame Tap support
-- New: mods folder
-- Fixed: crash when docking/undocking on firmware 23.0.1, rare freezes at start, a crash after long play, a GPU hang, settings resetting, achievements damaged by a full SD card
-- Fixed in some games: objects or menus going black, flickering, wrong small pictures, slow motion, sound breaking up
-- A game no longer closes because a folder on the SD card can't be read
-- Fixes and optimisations from 20+ other ports
-- Note: games with few draws (under 1,000 a frame) and one very busy thread (over 70% of a core) may run slower without the render thread, as reported by masagrator. To bring it back, set renut_direct = false in the game's .toml
+1. Open the **[nxcaa2014 Web Installer](https://digdat0.github.io/nxcaa2014-installer/)** ([installer source](https://github.com/digdat0/nxcaa2014-installer)) in desktop **Chrome** or **Edge**.
+2. Select your NCAA Football 14 `.iso` image or extracted disc folder.
+3. Download the generated `.zip` and extract it to the **root of your Switch SD card** (creating `/switch/nxcaa2014/`).
+4. Launch **nxcaa2014** from the Homebrew Menu *(use full-RAM title override by holding **R** while launching a game, not Applet mode)*.
 
-## What's in it
+The web installer builds `deko3d_glsl.bin` directly from your game files so the release `.nro` carries zero copyrighted shaders.
 
-Every fix, with its source port and commit, the evidence for it, how it was tested here and its switch, is in
-[docs/ultimate-fixes.md](docs/ultimate-fixes.md); [docs/changelog.md](docs/changelog.md) has one line per port. In short:
+---
 
-<div align="center">
+## Manual Install (from GitHub Releases)
 
-| Area | What the base has | From |
-| --- | --- | --- |
-| Clipping, geometry, depth | the user clip enable at every command list, the game's clip plane for every vertex shader, both cull bits, vertex kill only when every vertex is killed; strip restarts, export-only shaders, finite vertex floats, missing inputs; the game's depth bias, compressed depth decompressed before a read, the EDRAM depth restore; `invariant gl_Position` so depth-equal passes cover the same pixels | rr6-nx, kameo-nx, vivapinata-nx, keflings-nx, halo3-nx, sasrt-nx, dishonored-nx |
-| Textures, targets, resolves | the fetch constant over SetTexture's pointer, fetch signs, exponents and integer formats, volumes, DXT3A; Kameo's hand-overs, gamma targets, 16-bit fixed targets, one EDRAM view through another, resolves that keep their target, occlusion queries; the 7e3 clamp; zero-level textures watched until their data comes | rr6-nx, kameo-nx, halo3-nx, sasrt-nx, vivapinata-nx, blur-nx, dishonored-nx |
-| Command buffers, memexport | replays inheriting the running device, recorded shader binds, memexport in place, tiles run once for every predicated tile | halo3-nx, sasrt-nx, vivapinata-nx |
-| Shader translator and passes | each fetch's own filters and LOD bias, the cube op, tessellation, indexed literals, raw vertex fetch; the fetch spec, plain fetches, the shader rounds (GPU items with in-run A/B targets), early alpha kill, the vertex fetch types | vivapinata-nx, kameo-nx, sasrt-nx, banjo-nx, feedingfrenzy-nx, dishonored-nx |
-| Renderer speed | small captures, the stream cache, NEON delta masks, the texture memo, specialised pipelines, resolves skipped or copied, the render queue as a lock-free ring, dynamic resolution, SMAA | bangaio-nx, kameo-nx, sasrt-nx, vivapinata-nx, sa2-nx, dishonored-nx |
-| Generated code and machine copies | the post-codegen passes (flush-mode flow, single floats, vector forms, dcbz as DC ZVA, stack forwarding); machine copies of hot functions in place, with whole-program register liveness and a guard that compares them with the original; the [memory predictor](docs/memory-predictor.md), which fetches a game's data before it asks | banjo-nx, sa2-nx, sasrt-nx, blur-nx, katamari-nx |
-| Hand-written natives | [natives/](natives/README.md): every port's, 1901 from 43 games, with a finder that lists the ones a new game's code has (reference code, not built) | every port, F3NX, nier-nx, blacklight_reswitch |
-| Memory, threads, audio, SDK | a memory governor, guest thread stacks pooled (8 MB each), the SDK in the Switch's LTO and PGO, event waits on an address, lock-free XMA kicks (off), the XMA frame cache, rumble, guest sign-in for players 2-4, the time asleep not reaching the game, multi-disc games, LZ4-packed game files | sasrt-nx, blur-nx, feedingfrenzy2-nx, mk9-nx, ds3-nx, LostOdysseyRecomp |
+If you prefer to copy files yourself:
 
-</div>
+1. Download the latest archive from **[Releases](../../releases)** and extract it.
+2. Place the files on your SD card in this layout:
 
-Each fix keeps its source port's switch name. Nearly all are on by default; [docs/off-by-default.md](docs/off-by-default.md)
-lists the ones that are not and why (a fix one game needs that breaks another's picture, a faster form that is not exact,
-a speed-up the console measured as slower, a trial). Any of them can be set from a game's toml.
+```text
+/switch/nxcaa2014/
+├── nxcaa2014.nro         # Homebrew executable
+├── renut.toml            # Configuration file
+├── deko3d_glsl.bin       # Shaders extracted/converted from your game
+├── deko3d_shaders.bin    # Precompiled DKSH shader cache (eliminates compile stutter)
+└── game_root/            # Your extracted NCAA Football 14 disc files (default.xex, data/, ...)
+```
 
-## Defaults a new port settles
+> `deko3d_glsl.bin` must sit right next to `nxcaa2014.nro`. `deko3d_shaders.bin` is optional, but strongly recommended so gameplay has zero shader-compilation stutter.
 
-- **SMAA is on** (`banjo_renut_smaa`) but runs only right after the draw whose pixel shader is listed in
-  `banjo_renut_smaa_after_ps`: until a game lists its own final composite (the last full-screen draw before the HUD), the
-  10 s log line says "SMAA ... 0 frames". `banjo_renut_diag_draw_log_s` logs a frame's draws to find it.
-- **MSAA is off** (`msaa_level` 1). A game's own sample count changes its picture: the port's decision.
-- **The keys of off-by-default.md section 1** fix one game's picture and break another's: a game turns one on only after
-  its own comparison shows the same fault.
-- **The machine copies' register liveness** relies on the 360 calling convention: check it on the game with
-  `tools/cc_entry_census.py` and `tools/cc_exit_census.py` ([docs/building.md](docs/building.md)).
-- **Guest thread stacks are 8 MB** (`switch_guest_stack_mb`); a game with deep recursion sets 16.
-- **Translator and pass changes** take effect when the game's shader package is made again; before a console
-  measurement, build its DKSH cache (`tools/deko3d_variant_cache.py`) so a first run does not compile while it draws.
+---
 
-## State
+## Current Status (Base 2082 PGO — Dec 29, 2026)
 
-> [!WARNING]
-> The base (Beautiful Katamari) runs on a real console, last on 2026-12-29 with ports up to 2077, but most ports here were
-> not measured there one by one: their rows in [docs/ultimate-fixes.md](docs/ultimate-fixes.md) say what was run, and many
-> carry their source port's console measurements.
+Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 1020.0 MHz`, `GPU 460.8 MHz`, `MEM 1331.2 MHz`, 4 cores) in full 1280×720 stadium games:
 
-- Every port builds for the Switch (the everyday NRO, a guard NRO and an LTO + PGO NRO) and for the PC.
-- Each was tested here with Beautiful Katamari: the PC verify (the CPU verify and the guard on every machine copy:
-  0 differences), Ryujinx runs, the shader difftests for the shader passes, as its row in ultimate-fixes.md says. Menus,
-  the hub and a new game through to the practice room run with no errors logged, and the Switch build's picture matches
-  the PC's.
-- Katamari does not record command buffers, use memexport, draw 7e3 targets or bind textures by fetch constant alone, so
-  the fixes for those are only build-tested here; their source ports tested them.
-- The PGO profile in `pgo/` is katamari-nx 1.0.0's (the hooked form, no SDK counts); `pgo-inplace/` (the in-place copies'
-  profile) is empty: a port trains its own.
+| Area | Status |
+|---|---|
+| **Full stadium gameplay, menus, weather, replays** | Working, 100% stock visuals (field, logos, jerseys, crowd, sidelines) |
+| **Audio & commentary** | Working (XMA on Core 3, priority 45) |
+| **Frame rate (vanilla clocks)** | **50.10 FPS average** (peaks **56.3 FPS**; 60% of active stadium play ≥ 50 FPS) |
+| **Simulation speed (vanilla clocks)** | **93.44% average** (peaks **100.4%**, normal 1.0× guest time) |
+| **Render / GPU timing** | **10.05 ms** render thread / **17.46 ms** GPU busy |
+| **Shader compile stutter** | None with `deko3d_shaders.bin` precompiled cache |
+| **Resolution & options** | 1280×720 internal; in-game menu supports CMAA2, SMAA, TAA, FSR 3.1, and optional LSFG frame generation |
 
-## Starting a port from it
+---
 
-[docs/porting-a-360-game-prompt.md](docs/porting-a-360-game-prompt.md) is the whole order of work, as a prompt for a
-coding-agent session. In short:
+## Controls & In-Game Menu
 
-1. Swap the game layer: `app/renut_manifest.toml` (the code generation config), the game's keys and fixes
-   (`app/src/katamari_*`, `app/src/cpu/hot`), its tomls (`app/katamari_switch*.toml`, `tools/make_katamari_tomls.py`,
-   `dist/switch/katamari-nx`) and its icon.
-2. Bind the D3D hooks to your game's own functions. They are bound to Katamari's addresses (XDK 2.0.5632); a game on
-   another XDK needs its own device layout ([docs/xdk-notes.md](docs/xdk-notes.md) has what ports at XDK 2.0.11164 met).
-   Some hook bodies wait for a game's own function ([docs/ultimate-fixes.md](docs/ultimate-fixes.md), "Needs the game's
-   own function address").
-3. Build as [docs/building.md](docs/building.md) describes: the PC build first (it runs the code generator and the
-   post-codegen steps, and builds the shader translator), then the shaders, then the NRO; then the tests.
-4. Settle the defaults above, then make its web installer from
-   [renut_nx_ultimate_installer](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_installer).
+- **Controller:** Switch buttons map to the Xbox 360 layout (`input_xbox_layout = true`).
+- **In-Game Menu:** Press **`L + R + MINUS`** at any time to open the settings overlay (Graphics, Controls, Game, System). Changes preview live.
+- **Exiting:** Close cleanly via the Switch **HOME** menu so caches and saves flush cleanly.
 
-## Build
+---
 
-Windows, LLVM clang and the VS Build Tools for the PC build; devkitA64, libnx and deko3d from
-[devkitPro](https://devkitpro.org) for the Switch; Python; and your own copy of the game. The whole process is in
-[docs/building.md](docs/building.md).
+## Key Settings (`renut.toml`)
 
-<div align="center">
+`renut.toml` lives in `/switch/nxcaa2014/renut.toml` and is read at startup. Recommended defaults:
 
-| Folder | Contents |
-| --- | --- |
-| `app/` | The game layer and the renderer (`app/src/renut_engine/gpu`), the shader translator (`app/thirdparty/reblue-XenosRecomp`), plume, the CMake project ([app/README.md](app/README.md)) |
-| `sdk/` | ReXGlue SDK with the Horizon layer and the code generator changes |
-| `tools/` | Code generation steps, build and test scripts, shader tools, the difftests (`tools/difftest`) |
-| `pgo/` | katamari-nx's PGO profile (counts of which code ran, no game code or data) |
-| `dist/` | The settings of the test builds |
-| `docs/` | The documentation (below; [docs/README.md](docs/README.md) is its index) |
-| `shaders/` | masseffect-nx's old shader tools, not used by Renut's build ([shaders/README.md](shaders/README.md)) |
+| Key | Recommended | What it does |
+|---|---|---|
+| `banjo_show_fps` | `true` / `false` | Show on-screen FPS counter |
+| `input_menu_combo` | `"L+R+MINUS"` | Button combo to open the in-game menu |
+| `input_xbox_layout` | `true` | Match Xbox 360 face-button positions |
+| `renut_direct` | `false` | Keeps Swap (Core 0) and Render (Core 1) parallel for 50+ FPS |
+| `renut_resolve_level_textures` | `false` | **Required for NCAA 14** — keeps field, jersey, and sideline composite mipmaps aligned |
+| `ncaa_renut_composite_readback` | `true` | **Required for NCAA 14** — reads back GPU-composited field/jersey/crowd textures for CPU compression |
+| `sasrt_compile_threads_core` | `3` | Keeps background shader compilation off Core 2 (simulation core) |
+| `renut_wake_priority` | `57` | Wakes the frame thread ahead of guest workers on busy cores |
+| `audio_xma_kicker_system_core` / `audio_xma_kicker_priority` | `true` / `45` | Keeps audio smooth on Core 3 (changing this can cause audio chop) |
+| `log_level`, `log_file_writer` | `"info"` / `false` | Enable `log_file_writer = true` when capturing logs for bug reports |
 
-</div>
+For all advanced renderer/engine switches, see [docs/off-by-default.md](docs/off-by-default.md).
 
-## Documentation
+---
 
-| Page | What it is |
-| --- | --- |
-| [docs/README.md](docs/README.md) | The index: where to start for each task, and what each page is |
-| [docs/building.md](docs/building.md) | Building, code generation, the shaders, the Switch builds, PGO, the installer, tests |
-| [docs/porting-a-360-game-prompt.md](docs/porting-a-360-game-prompt.md) | Starting a new port from the base: the order of work and the rules |
-| [docs/syncing-a-port-prompt.md](docs/syncing-a-port-prompt.md) | Bringing a port up to the base's newest commit: the order of work, every 2 days |
-| [docs/ultimate-fixes.md](docs/ultimate-fixes.md) | Every fix the base took, with its source, evidence, tests and switch |
-| [docs/changelog.md](docs/changelog.md) | One line per port |
-| [docs/off-by-default.md](docs/off-by-default.md) | The switches that are off by default, and why |
-| [docs/optimising-functions.md](docs/optimising-functions.md) | The hot-function method: machine copies and hand-written natives (Katamari's numbers) |
-| [docs/hand-and-machine-optimising-guide.md](docs/hand-and-machine-optimising-guide.md) | sasrt-nx's guide to the same, with its later tools; its section on hand-written natives is tabletennis-nx's |
-| [docs/memory-predictor.md](docs/memory-predictor.md) | The memory predictor: a game's data fetched before it asks, and how to make a game's own rules |
-| [docs/sasrt-batch-cc2.md](docs/sasrt-batch-cc2.md) | The machine copies' register liveness and stack forwarding, and the calling-convention traps |
-| [docs/xdk-notes.md](docs/xdk-notes.md) | What ports at later XDKs met |
-| [docs/katamari-notes.md](docs/katamari-notes.md), [docs/codegen-crash-fixes.md](docs/codegen-crash-fixes.md) | katamari-nx's notes and crash fixes: the worked example |
-| [renut-nx's docs](https://github.com/ChanseyIsTheBest/renut-nx/tree/master/docs) | The method docs the base was built on: the renderer guide, the enhancements reference, deko3d, PGO and LTO |
+## Troubleshooting & Reporting Issues
 
-## Credits
+- **Stuck on first loading screen after updating files:** Close via the HOME button and relaunch once; the game's utility cache clears automatically on the next boot.
+- **Black field or misaligned field/jersey textures:** Make sure `ncaa_renut_composite_readback = true` and `renut_resolve_level_textures = false` are set in `/switch/nxcaa2014/renut.toml`.
+- **Reporting a bug:** Set `log_file_writer = true` in `renut.toml`, reproduce the issue, and open a **[GitHub Issue](../../issues)** with your log from `/switch/nxcaa2014/logs/`, whether you were handheld or docked, and your build version.
 
-- **ChanseyIsTheBest** — the ports and this base.
-- **[Tom Clay](https://github.com/rexglue/rexglue-sdk)** — the ReXGlue SDK, built on the work of the
-  **[Xenia](https://xenia.jp)** team.
-- **reNut and [masterspike52](https://github.com/masterspike52/reNut)** — reNut's Direct3D-level renderer (reused with its
-  author's permission); reNut's own contributors are credited in [app/README.md](app/README.md).
-- **[StevensND](https://github.com/StevensND/nfsmw-nx)** — nfsmw-nx: the Switch layer of the SDK and much of the method.
-- **[nebadasSwifty](https://github.com/nebadasSwifty/masseffect-nx)** — masseffect-nx.
-- **[hedge-dev](https://github.com/hedge-dev/XenosRecomp)** — XenosRecomp, the Xenos shader translator.
-- **[plume](https://github.com/renderbag/plume)** (from UnleashedRecomp), **[deko3d](https://github.com/devkitPro/deko3d)**
-  and **[uam](https://github.com/devkitPro/uam)** by fincs, with SwitchWakerHD's uam patches.
-- **[devkitPro](https://devkitpro.org) and [switchbrew](https://github.com/switchbrew/libnx)** — devkitA64 and libnx.
-- **[KhronosGroup](https://github.com/KhronosGroup/SPIRV-Cross)** — SPIRV-Cross.
-- The ports whose fixes are here: [renut-nx](https://github.com/ChanseyIsTheBest/renut-nx),
-  [katamari-nx](https://github.com/ChanseyIsTheBest/katamari-nx), [kameo-nx](https://github.com/ChanseyIsTheBest/kameo-nx),
-  [bangaio-nx](https://github.com/ChanseyIsTheBest/bangaio-nx), [pacman-nx](https://github.com/ChanseyIsTheBest/pacman-nx),
-  [keflings-nx](https://github.com/ChanseyIsTheBest/keflings-nx), [sa2-nx](https://github.com/ChanseyIsTheBest/sa2-nx),
-  [futari-nx](https://github.com/ChanseyIsTheBest/futari-nx),
-  [feedingfrenzy-nx](https://github.com/ChanseyIsTheBest/feedingfrenzy-nx), the Halo 3, Viva Piñata, Ridge Racer 6, Sonic &
-  All-Stars Racing Transformed, Blur and Feeding Frenzy 2 ports, [dishonored-nx](https://github.com/cznn999/dishonored-nx)
-  (cznn999), mk9-nx (Thorhax), ds3-nx (VasilkovND) and LostOdysseyRecomp.
-- The ports read on 2026-12-26 (ports 988-1281; which fix came from whom is in its row of
-  [docs/ultimate-fixes.md](docs/ultimate-fixes.md)): [BanhMi93P](https://github.com/BanhMi93P) (dmc_devil-nx, evil_within-nx,
-  mw3-nx, sleeping-dogs-nx, spacemarine-nx), [recomp-nx](https://github.com/recomp-nx) (mf2_nx, tw2de_nx),
-  [iqbalriz](https://github.com/iqbalriz) (kanelynch-nx, spongebob-nx), [Zumoly](https://github.com/Zumoly) (sims3-nx, smwos-nx),
-  [BAO-NX](https://github.com/FurryLilManChild/BAO-NX), [burnout-nx](https://github.com/JediSolar1/burnout-nx),
-  [cars2-nx](https://github.com/Bizzerowasnotavailable/cars2-nx), [clos2-nx](https://github.com/jetstrike94/clos2-nx),
-  [Enslaved-NX](https://github.com/BlackDes1/Enslaved-NX),
-  [fh1-nx](https://github.com/KazekiKitten/fh1-nx), [gracemeria-nx](https://github.com/Wivi2013/gracemeria-nx),
-  [MPayne3-nx](https://github.com/maafeu/MPayne3-nx), [nfsmw-nx](https://github.com/StevensND/nfsmw-nx),
-  [Street12-NX](https://github.com/JohnJames29/Street12-NX), [tekken6-nx](https://github.com/xsaja/tekken6-nx),
-  [torchlight-nx](https://github.com/liartes/torchlight-nx) and
-  [Transformers3DOTM-NX](https://github.com/mzy1996/Transformers3DOTM-NX). The instruction tests also take cases after
-  [ps3recomp](https://github.com/sp00nznet/ps3recomp), read with [dsouls-nx](https://github.com/plv890/dsouls-nx).
-- The ports read on 2026-12-27 and 2026-12-28 (their rows in [docs/ultimate-fixes.md](docs/ultimate-fixes.md) name them):
-  [PES18-NX](https://github.com/JohnJames29/PES18-NX), [SvR2007-NX](https://github.com/seaman-271/SvR2007-NX),
-  [splatterhouse-nx](https://github.com/youlaX/splatterhouse-nx), [juiced2-nx](https://github.com/EN07Z/juiced2-nx),
-  [brazuca-nx](https://github.com/xsaja/brazuca-nx), [Transformers2ROTF-NX](https://github.com/mzy1996/Transformers2ROTF-NX) and
-  the newer [mf2_nx](https://github.com/recomp-nx/mf2_nx).
-- The other libraries listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+---
 
-## Legal
+## Building from Source
 
-No affiliation with Microsoft, Nintendo or any game's publisher. This repository contains no game files and no code
-generated from a game. Users must provide their own legally obtained copy, and everything made from it (`app/generated/`,
-the shaders) is made on their own computer. Running homebrew requires custom firmware, which violates Nintendo's ToS and can
-get a console banned — your call.
+Requires Windows with LLVM `clang` + Visual Studio Build Tools (for PC build & shader tools), [devkitPro](https://devkitpro.org) (`devkitA64`, `libnx`, `deko3d`) for Switch, Python 3.11+, and your own copy of NCAA Football 14.
 
-Source code is provided under the GPL-3.0 License (see [LICENSE](LICENSE)), like the ports it builds on. The SDK keeps its
-BSD-3-Clause license (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+- Full build instructions: [docs/building.md](docs/building.md)
+- Performance history & architecture notes: [docs/NCAA-performance.md](docs/NCAA-performance.md)
+- Base port fixes & switches: [docs/ultimate-fixes.md](docs/ultimate-fixes.md)
+
+---
+
+## Credits & License
+
+Built on [renut_nx_ultimate_base](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base) by ChanseyIsTheBest, [ReXGlue](https://github.com/rexglue/rexglue-sdk), [reNut](https://github.com/masterspike52/reNut), and [Xenia](https://xenia.jp). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full attributions.
+
+Licensed under **GPL-3.0** — see [LICENSE](LICENSE). Not affiliated with Electronic Arts, the NCAA, Microsoft, or Nintendo.
