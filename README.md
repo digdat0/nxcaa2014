@@ -13,7 +13,7 @@ The easiest way to set up **nxcaa2014** is the browser-based installer. Everythi
 1. Open the **[nxcaa2014 Web Installer](https://digdat0.github.io/nxcaa2014-installer/)** ([installer source](https://github.com/digdat0/nxcaa2014-installer)) in desktop **Chrome** or **Edge**.
 2. Select your NCAA Football 14 `.iso` image or extracted disc folder.
 3. Download the generated `.zip` and extract it to the **root of your Switch SD card** (creating `/switch/nxcaa2014/`).
-4. Launch **nxcaa2014** from the Homebrew Menu *(use full-RAM title override by holding **R** while launching a game, not Applet mode)*.
+4. **Create a Forwarder (Recommended — Sphaira):** In **Sphaira**, find **nxcaa2014**, press **X** → **Install Forwarder**, set **Address Space** to **39-bit** and enable **4 Cores**, then choose **Create Forwarder** and launch from the Home Screen. *(If launching from the Homebrew Menu instead, use full-RAM title override by holding **R** while launching a game, not Applet mode.)*
 
 The web installer builds `deko3d_glsl.bin` directly from your game files so the release `.nro` carries zero copyrighted shaders.
 
