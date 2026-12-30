@@ -19,9 +19,7 @@ The web installer builds `deko3d_glsl.bin` directly from your game files so the 
 
 ---
 
-## Manual Install (from GitHub Releases)
-
-If you prefer to copy files yourself:
+## Manual Install
 
 1. Download the latest archive from **[Releases](../../releases)** and extract it.
 2. Place the files on your SD card in this layout:
@@ -41,18 +39,7 @@ If you prefer to copy files yourself:
 
 ## Current Status (v1.0.0 — Base 2082 PGO Pass 3C — Dec 30, 2026)
 
-Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 1020.0 MHz`, `GPU 460.8 MHz`, `MEM 1331.2 MHz`, 4 cores) in full 1280×720 stadium games:
-
-| Area | Status |
-|---|---|
-| **Full stadium gameplay, menus, weather, replays** | Working, 100% stock visuals (field, logos, jerseys, crowd, sidelines) |
-| **College Football Revamped (CFBR V21)** | **Working!** Drop-in `.ast` replacements + native in-place STFS DLC loading (`dlc/`) |
-| **Audio & commentary** | Working (XMA on Core 3, priority 45, lock-free kick + paired pump) |
-| **Frame rate (vanilla clocks)** | **53.12 FPS average** (peaks **59.57 FPS**; 84% of active stadium play ≥ 50 FPS) |
-| **Simulation speed (vanilla clocks)** | **97.31% average** / **97.70% median** (peaks **100.50%**; 85% of active stadium play ≥ 95%, normal 1.0× guest time) |
-| **Render / GPU timing** | **8.52 ms** render thread / **15.61–16.58 ms** GPU busy (under 16.67 ms 60 FPS GPU budget) |
-| **Shader compile stutter** | None with `deko3d_shaders.bin` precompiled cache |
-| **Resolution & options** | 1280×720 internal; in-game menu supports CMAA2, SMAA, TAA, FSR 3.1, and optional LSFG frame generation |
+Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 1020.0 MHz`, `GPU 460.8 MHz`, `MEM 1331.2 MHz`, 4 cores) in full 1280×720 stadium games. Game runs solid 50-60fps with 97% gameplay speed.
 
 ---
 
@@ -110,18 +97,16 @@ Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 10
 
 ---
 
-## Building from Source
-
-Requires Windows with LLVM `clang` + Visual Studio Build Tools (for PC build & shader tools), [devkitPro](https://devkitpro.org) (`devkitA64`, `libnx`, `deko3d`) for Switch, Python 3.11+, and your own copy of NCAA Football 14.
-
-- Full build instructions: [docs/building.md](docs/building.md)
-- Performance history & architecture notes: [docs/NCAA-performance.md](docs/NCAA-performance.md)
-- Base port fixes & switches: [docs/ultimate-fixes.md](docs/ultimate-fixes.md)
-
----
-
 ## Credits & License
 
-Built on [renut_nx_ultimate_base](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base) by ChanseyIsTheBest, [ReXGlue](https://github.com/rexglue/rexglue-sdk), [reNut](https://github.com/masterspike52/reNut), and [Xenia](https://xenia.jp). Homebrew icon by [Shiios42](https://www.steamgriddb.com/profile/76561198101481508). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full attributions.
+- Built on [renut_nx_ultimate_base](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base) by ChanseyIsTheBest
+- [ReXGlue](https://github.com/rexglue/rexglue-sdk)
+- [reNut](https://github.com/masterspike52/reNut)
+- [Xenia](https://xenia.jp)
+- Homebrew icon by [Shiios42](https://www.steamgriddb.com/profile/76561198101481508).
+- [CFB Revamped](https://github.com/cfbrevamped/CFBR-Easy-Installer/blob/master/XBOX/index.md)
+- Big thanks to the Switch port community for knowledge and assistance.
+
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full attributions.
 
 Licensed under **GPL-3.0** — see [LICENSE](LICENSE). Not affiliated with Electronic Arts, the NCAA, Microsoft, or Nintendo.
