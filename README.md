@@ -6,7 +6,7 @@
 
 ## Current Status (v1.0.0)
 
-Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 1020.0 MHz`, `GPU 460.8 MHz`, `MEM 1331.2 MHz`, 4 cores) in full 1280×720 stadium games. Game runs solid 50-60fps with 97% gameplay speed.
+Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 1020.0 MHz`, `GPU 460.8 MHz`, `MEM 1331.2 MHz`, 4 cores). Game runs solid 50-60fps with 97% gameplay speed.
 
 ---
 
