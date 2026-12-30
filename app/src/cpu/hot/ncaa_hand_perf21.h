@@ -94,6 +94,11 @@ template <class S>
     uint32_t best_dist = 0u;
 
     while (cand >= min_pos) {
+      const uint32_t next_cand = Ld32(base, chain_ea + ((cand & win_mask) << 2));
+      if (next_cand >= min_pos) {
+        __builtin_prefetch(src_base + next_cand + best_len, 0, 0);
+        __builtin_prefetch(base + chain_ea + ((next_cand & win_mask) << 2), 0, 0);
+      }
       const uint8_t* m = src_base + cand;
       if (cur[best_len] == m[best_len]) {
         const uint64_t mlen = matchlen(cur, m, max_len);
@@ -109,7 +114,7 @@ template <class S>
           if (mlen >= 1028u) break;
         }
       }
-      cand = Ld32(base, chain_ea + ((cand & win_mask) << 2));
+      cand = next_cand;
     }
 
     if (best_cost < best_len && rem >= 4) {
@@ -154,8 +159,13 @@ template <class S>
         for (uint32_t k = 0; k < static_cast<uint32_t>(best_len); ++k) {
           const uint32_t ho = hash3(cur);
           const uint32_t prev = Ld32(base, work_ea + ho);
-          if (!St32(base, s, chain_ea + ((pos & win_mask) << 2), prev)) return true;
-          if (!St32(base, s, work_ea + ho, pos)) return true;
+          if constexpr (std::is_same_v<S, ::banjo::hot::Fast>) {
+            REX_STORE_U32(chain_ea + ((pos & win_mask) << 2), prev);
+            REX_STORE_U32(work_ea + ho, pos);
+          } else {
+            if (!St32(base, s, chain_ea + ((pos & win_mask) << 2), prev)) return true;
+            if (!St32(base, s, work_ea + ho, pos)) return true;
+          }
           ++cur;
           ++pos;
         }
@@ -165,8 +175,13 @@ template <class S>
         if (comp_level == 3 || comp_level == 1 || (cand & 3u) == 0u) {
           const uint32_t prev = (comp_level == 3) ? 0u : Ld32(base, work_ea + h_off);
           const uint32_t pos = static_cast<uint32_t>(cur - src_base);
-          if (!St32(base, s, chain_ea + ((pos & win_mask) << 2), prev)) return true;
-          if (!St32(base, s, work_ea + h_off, pos)) return true;
+          if constexpr (std::is_same_v<S, ::banjo::hot::Fast>) {
+            REX_STORE_U32(chain_ea + ((pos & win_mask) << 2), prev);
+            REX_STORE_U32(work_ea + h_off, pos);
+          } else {
+            if (!St32(base, s, chain_ea + ((pos & win_mask) << 2), prev)) return true;
+            if (!St32(base, s, work_ea + h_off, pos)) return true;
+          }
         }
         cur += best_len;
         rem -= static_cast<int32_t>(best_len);
@@ -177,8 +192,13 @@ template <class S>
       ++lit_cnt;
       ++cur;
       --rem;
-      if (!St32(base, s, chain_ea + ((pos & win_mask) << 2), head_pos)) return true;
-      if (!St32(base, s, work_ea + h_off, pos)) return true;
+      if constexpr (std::is_same_v<S, ::banjo::hot::Fast>) {
+        REX_STORE_U32(chain_ea + ((pos & win_mask) << 2), head_pos);
+        REX_STORE_U32(work_ea + h_off, pos);
+      } else {
+        if (!St32(base, s, chain_ea + ((pos & win_mask) << 2), head_pos)) return true;
+        if (!St32(base, s, work_ea + h_off, pos)) return true;
+      }
     }
   }
 
@@ -207,6 +227,9 @@ template <class S>
 
   const uint32_t comp_bytes = static_cast<uint32_t>(out - out_base);
   MarkCardsRange<S>(base, out_base_ea, comp_bytes);
+  if constexpr (std::is_same_v<S, ::banjo::hot::Fast>) {
+    MarkCardsRange<S>(base, chain_ea, (win_mask + 1u) << 2);
+  }
 
   const uint32_t prev_out = Ld32(base, st_ea + 44u);
   const uint32_t prev_in = Ld32(base, st_ea + 40u);

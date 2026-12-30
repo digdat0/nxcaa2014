@@ -1015,29 +1015,68 @@ template <class C, class S>
   const uint32_t ptrs = obj + 65536u - 26048u;
   uint32_t dst = dst_in;
   uint32_t i = 0;
-  for (; i + 8u <= n; i += 8u) {
-    const uint32_t p = ptrs + i * 4u;
-    const uint32_t w0 = Ld32(base, Ld32(base, p + 0u));
-    const uint32_t w1 = Ld32(base, Ld32(base, p + 4u));
-    const uint32_t w2 = Ld32(base, Ld32(base, p + 8u));
-    const uint32_t w3 = Ld32(base, Ld32(base, p + 12u));
-    const uint32_t w4 = Ld32(base, Ld32(base, p + 16u));
-    const uint32_t w5 = Ld32(base, Ld32(base, p + 20u));
-    const uint32_t w6 = Ld32(base, Ld32(base, p + 24u));
-    const uint32_t w7 = Ld32(base, Ld32(base, p + 28u));
-    if (!St32(base, s, dst + 4u, w1)) return true;
-    if (!St32(base, s, dst + 8u, w2)) return true;
-    if (!St32(base, s, dst + 12u, w3)) return true;
-    if (!St32(base, s, dst + 16u, w4)) return true;
-    if (!St32(base, s, dst + 0u, w0)) return true;
-    if (!St32(base, s, dst + 20u, w5)) return true;
-    if (!St32(base, s, dst + 24u, w6)) return true;
-    if (!St32(base, s, dst + 28u, w7)) return true;
-    dst += 32u;
-  }
-  for (; i < n; ++i) {
-    if (!St32(base, s, dst, Ld32(base, Ld32(base, ptrs + i * 4u)))) return true;
-    dst += 4u;
+  if constexpr (std::is_same_v<S, ::banjo::hot::Fast>) {
+    for (; i + 8u <= n; i += 8u) {
+      const uint32_t p = ptrs + i * 4u;
+      if (i + 16u <= n) {
+        __builtin_prefetch(base + p + 128u, 0, 0);
+        __builtin_prefetch(base + Ld32(base, p + 32u), 0, 0);
+        __builtin_prefetch(base + Ld32(base, p + 36u), 0, 0);
+        __builtin_prefetch(base + Ld32(base, p + 40u), 0, 0);
+        __builtin_prefetch(base + Ld32(base, p + 44u), 0, 0);
+        __builtin_prefetch(base + Ld32(base, p + 48u), 0, 0);
+        __builtin_prefetch(base + Ld32(base, p + 52u), 0, 0);
+        __builtin_prefetch(base + Ld32(base, p + 56u), 0, 0);
+        __builtin_prefetch(base + Ld32(base, p + 60u), 0, 0);
+      }
+      const uint32_t w0 = Ld32(base, Ld32(base, p + 0u));
+      const uint32_t w1 = Ld32(base, Ld32(base, p + 4u));
+      const uint32_t w2 = Ld32(base, Ld32(base, p + 8u));
+      const uint32_t w3 = Ld32(base, Ld32(base, p + 12u));
+      const uint32_t w4 = Ld32(base, Ld32(base, p + 16u));
+      const uint32_t w5 = Ld32(base, Ld32(base, p + 20u));
+      const uint32_t w6 = Ld32(base, Ld32(base, p + 24u));
+      const uint32_t w7 = Ld32(base, Ld32(base, p + 28u));
+      REX_STORE_U32(dst + 0u, w0);
+      REX_STORE_U32(dst + 4u, w1);
+      REX_STORE_U32(dst + 8u, w2);
+      REX_STORE_U32(dst + 12u, w3);
+      REX_STORE_U32(dst + 16u, w4);
+      REX_STORE_U32(dst + 20u, w5);
+      REX_STORE_U32(dst + 24u, w6);
+      REX_STORE_U32(dst + 28u, w7);
+      dst += 32u;
+    }
+    for (; i < n; ++i) {
+      REX_STORE_U32(dst, Ld32(base, Ld32(base, ptrs + i * 4u)));
+      dst += 4u;
+    }
+    MarkCardsRange<S>(base, dst_in, n * 4u);
+  } else {
+    for (; i + 8u <= n; i += 8u) {
+      const uint32_t p = ptrs + i * 4u;
+      const uint32_t w0 = Ld32(base, Ld32(base, p + 0u));
+      const uint32_t w1 = Ld32(base, Ld32(base, p + 4u));
+      const uint32_t w2 = Ld32(base, Ld32(base, p + 8u));
+      const uint32_t w3 = Ld32(base, Ld32(base, p + 12u));
+      const uint32_t w4 = Ld32(base, Ld32(base, p + 16u));
+      const uint32_t w5 = Ld32(base, Ld32(base, p + 20u));
+      const uint32_t w6 = Ld32(base, Ld32(base, p + 24u));
+      const uint32_t w7 = Ld32(base, Ld32(base, p + 28u));
+      if (!St32(base, s, dst + 4u, w1)) return true;
+      if (!St32(base, s, dst + 8u, w2)) return true;
+      if (!St32(base, s, dst + 12u, w3)) return true;
+      if (!St32(base, s, dst + 16u, w4)) return true;
+      if (!St32(base, s, dst + 0u, w0)) return true;
+      if (!St32(base, s, dst + 20u, w5)) return true;
+      if (!St32(base, s, dst + 24u, w6)) return true;
+      if (!St32(base, s, dst + 28u, w7)) return true;
+      dst += 32u;
+    }
+    for (; i < n; ++i) {
+      if (!St32(base, s, dst, Ld32(base, Ld32(base, ptrs + i * 4u)))) return true;
+      dst += 4u;
+    }
   }
   ctx.r3.u64 = dst_in;
   ctx.r4.u64 = Ld32(base, obj + 36u) << 2;
