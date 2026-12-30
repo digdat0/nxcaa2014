@@ -60,7 +60,7 @@ Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 10
 
 **College Football Revamped (Xbox 360 V21)** works natively on Switch with zero extra patching — our build automatically reads Xbox 360 STFS DLC packages directly from `/switch/nxcaa2014/dlc/` without unpacking them.
 
-> **You must supply your own CFB Revamped files** from the official [CFBR Easy Installer](https://github.com/cfbrevamped/CFBR-Easy-Installer) Xbox 360 guide (all 6 `.ast` archives + `DLC.rar`).
+> **You must supply your own CFB Revamped files** from the official [CFBR Easy Installer Xbox 360 Guide](https://github.com/cfbrevamped/CFBR-Easy-Installer/blob/master/XBOX/index.md) (all 6 `.ast` archives + `DLC.rar`).
 
 ### Option 1: Web Installer (Recommended)
 1. Open the **[nxcaa2014 Web Installer](https://digdat0.github.io/nxcaa2014-installer/)** and select your stock NCAA Football 14 disc/ISO.
