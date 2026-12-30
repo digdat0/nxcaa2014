@@ -101,27 +101,6 @@ Measured on retail Switch hardware at **stock handheld/vanilla clocks** (`CPU 10
 
 ---
 
-## Key Settings (`renut.toml`)
-
-`renut.toml` lives in `/switch/nxcaa2014/renut.toml` and is read at startup. Recommended defaults:
-
-| Key | Recommended | What it does |
-|---|---|---|
-| `banjo_show_fps` | `true` / `false` | Show on-screen FPS counter |
-| `input_menu_combo` | `"L+R+MINUS"` | Button combo to open the in-game menu |
-| `input_xbox_layout` | `true` | Match Xbox 360 face-button positions |
-| `renut_direct` | `false` | Keeps Swap (Core 0) and Render (Core 1) parallel for 50+ FPS |
-| `renut_resolve_level_textures` | `false` | **Required for NCAA 14** — keeps field, jersey, and sideline composite mipmaps aligned |
-| `ncaa_renut_composite_readback` | `true` | **Required for NCAA 14** — reads back GPU-composited field/jersey/crowd textures for CPU compression |
-| `sasrt_compile_threads_core` | `3` | Keeps background shader compilation off Core 2 (simulation core) |
-| `renut_wake_priority` | `57` | Wakes the frame thread ahead of guest workers on busy cores |
-| `audio_xma_kicker_system_core` / `audio_xma_kicker_priority` | `true` / `45` | Keeps audio smooth on Core 3 (changing this can cause audio chop) |
-| `log_level`, `log_file_writer` | `"info"` / `false` | Enable `log_file_writer = true` when capturing logs for bug reports |
-
-For all advanced renderer/engine switches, see [docs/off-by-default.md](docs/off-by-default.md).
-
----
-
 ## Troubleshooting & Reporting Issues
 
 - **Stuck on first loading screen after updating files:** Close via the HOME button and relaunch once; the game's utility cache clears automatically on the next boot.
