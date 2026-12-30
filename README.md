@@ -104,6 +104,6 @@ Requires Windows with LLVM `clang` + Visual Studio Build Tools (for PC build & s
 
 ## Credits & License
 
-Built on [renut_nx_ultimate_base](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base) by ChanseyIsTheBest, [ReXGlue](https://github.com/rexglue/rexglue-sdk), [reNut](https://github.com/masterspike52/reNut), and [Xenia](https://xenia.jp). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full attributions.
+Built on [renut_nx_ultimate_base](https://github.com/ChanseyIsTheBest/renut_nx_ultimate_base) by ChanseyIsTheBest, [ReXGlue](https://github.com/rexglue/rexglue-sdk), [reNut](https://github.com/masterspike52/reNut), and [Xenia](https://xenia.jp). Homebrew icon by [Shiios42](https://www.steamgriddb.com/profile/76561198101481508). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for full attributions.
 
 Licensed under **GPL-3.0** — see [LICENSE](LICENSE). Not affiliated with Electronic Arts, the NCAA, Microsoft, or Nintendo.
