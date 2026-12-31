@@ -10,6 +10,12 @@ on:
         required: false
         default: ""
 
+# One release edit can fire several events at once. Run syncs one at a time so
+# they do not race to push; the last one queued picks up the final assets.
+concurrency:
+  group: sync-installer
+  cancel-in-progress: false
+
 jobs:
   sync-installer:
     runs-on: ubuntu-latest
@@ -60,8 +66,10 @@ jobs:
           toml_sha = sha256_file(toml_src)
 
           gz_dst = os.path.join(rel_dir, "nxcaa2014.nro.gz")
-          with open(nro_src, "rb") as fin, gzip.open(gz_dst, "wb", compresslevel=6) as fout:
-              shutil.copyfileobj(fin, fout, length=1 << 20)
+          # No timestamp or name in the header, so the same NRO gives the same .gz.
+          with open(nro_src, "rb") as fin, open(gz_dst, "wb") as raw:
+              with gzip.GzipFile(filename="", mode="wb", fileobj=raw, compresslevel=6, mtime=0) as fout:
+                  shutil.copyfileobj(fin, fout, length=1 << 20)
 
           shutil.copy2(toml_src, os.path.join(rel_dir, "renut.toml"))
 
